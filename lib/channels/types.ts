@@ -403,6 +403,15 @@ export interface ChannelAdapter {
   }): Promise<string | null>;
 
   /**
+   * URL da foto de um grupo, quando o canal oferece uma rota propria para grupos.
+   * Quem chama baixa e persiste a imagem em vez de guardar URL temporaria.
+   */
+  fetchGroupPictureUrl?(input: ChannelTenantScope & {
+    sessionRef: string;
+    recipient: string;
+  }): Promise<string | null>;
+
+  /**
    * Todas as formas sob as quais ESTE canal pode ter registrado a MESMA mensagem
    * que acabou de ser enviada — para reconhecer o eco do próprio envio quando ele
    * volta pelo webhook.
