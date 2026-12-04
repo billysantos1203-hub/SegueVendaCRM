@@ -35,6 +35,7 @@ let sessao: {
   config: { ignore: Record<string, boolean>; webhooks: unknown[] };
 };
 let putsRecebidos: unknown[] = [];
+let pedidosDeFotoDeGrupo: string[] = [];
 /** Controla o caso "PUT responde 200 mas não aplica" sem depender de timing (regra do controlador). */
 let ignorarProximoPut = false;
 
@@ -45,6 +46,10 @@ beforeAll(async () => {
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
       if (req.url?.endsWith("/groups")) return res.end(JSON.stringify(gruposComoOWahaDevolve));
+      if (req.url?.includes("/groups/") && req.url.endsWith("/picture")) {
+        pedidosDeFotoDeGrupo.push(req.url);
+        return res.end(JSON.stringify({ url: "https://cdn.example/group-picture.jpg" }));
+      }
       if (req.url === "/api/sessions/s1" && req.method === "GET") return res.end(JSON.stringify(sessao));
       if (req.url === "/api/sessions/s1" && req.method === "PUT") {
         const j = JSON.parse(body);
@@ -64,6 +69,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 beforeEach(() => {
   putsRecebidos = [];
+  pedidosDeFotoDeGrupo = [];
   ignorarProximoPut = false;
   sessao = {
     name: "s1",
@@ -84,6 +90,16 @@ describe("grupos no cliente do WAHA", () => {
       expect(g.chatId).toMatch(/@g\.us$/);
       expect(typeof g.subject === "string" || g.subject === null).toBe(true);
     }
+  });
+
+  it("busca a foto pela rota propria do grupo, com o id escapado no caminho", async () => {
+    const groupChatId = fixture.groups[0]!.id;
+    await expect(cliente().getGroupPictureUrl("s1", groupChatId)).resolves.toBe(
+      "https://cdn.example/group-picture.jpg",
+    );
+    expect(pedidosDeFotoDeGrupo).toEqual([
+      `/api/s1/groups/${encodeURIComponent(groupChatId)}/picture`,
+    ]);
   });
 
   it("ligar grupos grava ignore.groups=false preservando o resto do config, e confirma relendo", async () => {

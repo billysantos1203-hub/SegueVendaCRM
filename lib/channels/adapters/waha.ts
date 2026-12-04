@@ -150,6 +150,15 @@ export const wahaAdapter: ChannelAdapter = {
     return client.getProfilePictureUrl(input.sessionRef, input.recipient);
   },
 
+  async fetchGroupPictureUrl(input: {
+    sessionRef: string;
+    recipient: string;
+  }): Promise<string | null> {
+    const client = getWahaClient();
+    if (!client) return null;
+    return client.getGroupPictureUrl(input.sessionRef, input.recipient);
+  },
+
   /**
    * `lid:123…` → `+5959…`, quando a tabela de tradução do canal já souber.
    *

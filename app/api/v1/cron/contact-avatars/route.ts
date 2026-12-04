@@ -1,5 +1,5 @@
 /**
- * contact-avatars — baixa e mantém atualizada a foto de perfil dos contatos.
+ * contact-avatars — baixa e mantém atualizada a foto de contatos e grupos.
  *
  * POR QUE UM CRON, E NÃO NA INGESTÃO
  * O webhook de entrada precisa responder rápido: baixar e subir uma imagem no meio
@@ -77,6 +77,8 @@ interface ContactRow {
   wa_lid: string | null;
   phone_number: string | null;
   avatar_storage_path: string | null;
+  kind: string | null;
+  source_metadata: unknown;
 }
 
 /**
@@ -94,7 +96,17 @@ interface ContactRow {
  * `profilePictureURL: null`, o job carimbava "sem foto" e o avatar nunca vinha.
  * O lid não depende do telefone, por isso vem na frente.
  */
-function chatIdDoContato(c: ContactRow): string | null {
+export function chatIdDoContato(c: ContactRow): string | null {
+  // Grupos nao tem wa_identity: o identificador canonico fica no metadata
+  // criado junto do contato whatsapp_group. Nao tentar inferir um @c.us.
+  if (c.kind === "whatsapp_group") {
+    const metadata = c.source_metadata;
+    const groupChatId =
+      metadata && typeof metadata === "object" && "group_chat_id" in metadata
+        ? metadata.group_chat_id
+        : null;
+    return typeof groupChatId === "string" && groupChatId.endsWith("@g.us") ? groupChatId : null;
+  }
   if (c.wa_lid) return `${c.wa_lid}@lid`;
   if (c.wa_identity?.startsWith("lid:")) return `${c.wa_identity.slice(4)}@lid`;
   if (c.wa_identity?.startsWith("phone:")) {
@@ -107,10 +119,11 @@ function chatIdDoContato(c: ContactRow): string | null {
 type SessaoComEstado = ChannelSessionRef & { status: string | null; archived_at: string | null };
 
 /** Esta conexão sabe buscar foto? Pergunta pela capacidade, sem nomear canal. */
-function sabeBuscarFoto(s: ChannelSessionRef): boolean {
+function sabeBuscarFoto(s: ChannelSessionRef, grupo = false): boolean {
+  const adapter = getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider);
   return (
     Boolean(resolveSessionRef(s)) &&
-    Boolean(getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider).fetchProfilePictureUrl)
+    Boolean(grupo ? adapter.fetchGroupPictureUrl : adapter.fetchProfilePictureUrl)
   );
 }
 
@@ -133,10 +146,13 @@ async function handle(req: NextRequest): Promise<Response> {
   // declarada irreversível no produto; esta linha é o que sustenta isso.
   const { data: contatos, error: queryError } = await admin
     .from("contacts")
-    .select("id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path")
-    .not("wa_identity", "is", null)
+    .select("id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path, kind, source_metadata")
     .eq("is_anonymized", false)
-    .or(`avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff}`)
+    // Pessoas usam wa_identity; contatos de grupo guardam o chat id em metadata.
+    // Combina elegibilidade e vencimento num unico filtro logico.
+    .or(
+      `and(wa_identity.not.is.null,or(avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff})),and(kind.eq.whatsapp_group,or(avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff}))`,
+    )
     .order("avatar_updated_at", { ascending: true, nullsFirst: true })
     .limit(SCAN_LIMIT);
 
@@ -201,7 +217,9 @@ async function handle(req: NextRequest): Promise<Response> {
       let sessaoDaConversa: SessaoComEstado | null | undefined;
       if (conversa === null) {
         // Contato SEM conversa nenhuma: não há conversa para indicar a conexão.
-        if (!sessaoDaEmpresa.has(c.organization_id)) {
+        const eGrupo = c.kind === "whatsapp_group";
+        const chaveSessao = `${c.organization_id}:${eGrupo ? "group" : "contact"}`;
+        if (!sessaoDaEmpresa.has(chaveSessao)) {
           const { data: sessoes } = await admin
             .from("channel_sessions")
             .select(`${CHANNEL_SESSION_REF_COLUMNS}, status, archived_at`)
@@ -211,11 +229,11 @@ async function handle(req: NextRequest): Promise<Response> {
             .in("provider", [...PROVIDERS_DE_MENSAGEM])
             .order("created_at", { ascending: true });
           sessaoDaEmpresa.set(
-            c.organization_id,
-            ((sessoes ?? []) as unknown as SessaoComEstado[]).find(sabeBuscarFoto) ?? null,
+            chaveSessao,
+            ((sessoes ?? []) as unknown as SessaoComEstado[]).find((s) => sabeBuscarFoto(s, eGrupo)) ?? null,
           );
         }
-        sessaoDaConversa = sessaoDaEmpresa.get(c.organization_id);
+        sessaoDaConversa = sessaoDaEmpresa.get(chaveSessao);
       } else {
         sessaoDaConversa = (conversa as { channel_sessions?: unknown }).channel_sessions as
           | SessaoComEstado
@@ -229,7 +247,9 @@ async function handle(req: NextRequest): Promise<Response> {
           : null;
       const sessionRef = s ? resolveSessionRef(s) : null;
       const adapter = s ? getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider) : null;
-      if (!s || !sessionRef || !adapter?.fetchProfilePictureUrl) {
+      const buscarFoto =
+        c.kind === "whatsapp_group" ? adapter?.fetchGroupPictureUrl : adapter?.fetchProfilePictureUrl;
+      if (!s || !sessionRef || !adapter || !buscarFoto) {
         // Sem sessão válida, sem `sessionRef` ou adapter sem `fetchProfilePictureUrl`
         // → "sem canal". Quem TEM conversa não cai para outra conexão; só o
         // contato sem conversa nenhuma usa a conexão da empresa (acima).
@@ -243,7 +263,7 @@ async function handle(req: NextRequest): Promise<Response> {
       // `pnpm lint:channels` reprova o build se acontecer. Testar a PRESENÇA do
       // método é como se pergunta "este canal sabe fazer isso?" sem perguntar
       // qual canal é.
-      const profilePictureURL = await adapter.fetchProfilePictureUrl({
+      const profilePictureURL = await buscarFoto.call(adapter, {
         organizationId: c.organization_id,
         sessionRef,
         recipient: chatId,
