@@ -857,6 +857,26 @@ export class WahaClient {
   }
 
   /**
+   * URL da foto de um grupo, ou null quando o grupo nao tem foto.
+   *
+   * Usa a rota especifica de grupos do WAHA, que tambem mantem cache no provider.
+   * O cron persiste o arquivo porque URLs assinadas expiram.
+   */
+  async getGroupPictureUrl(session: string, groupChatId: string): Promise<string | null> {
+    try {
+      const res = await this.fetchComTeto(
+        `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/picture`,
+        { headers: { "X-Api-Key": this.apiKey } },
+      );
+      if (!res.ok) return null;
+      const body = (await res.json()) as { url?: string | null };
+      return body.url ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * O nome salvo na agenda do aparelho, e o apelido do perfil.
    *
    * `name` é o que a pessoa GRAVOU no celular. `pushname` é o que o contato
