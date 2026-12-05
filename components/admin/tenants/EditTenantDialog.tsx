@@ -11,6 +11,7 @@ import { useUpdateTenantData } from "@/hooks/useUpdateTenantData";
 import type { TenantOrganization } from "@/hooks/useTenantDetail";
 import { useT } from "@/hooks/i18n/useT";
 import type { TenantInput } from "@/lib/schemas/settings";
+import { TenantInterfaceEditor } from "@/components/admin/tenants/TenantInterfaceEditor";
 
 interface EditTenantDialogProps {
   open: boolean;
@@ -62,7 +63,10 @@ export function EditTenantDialog({ open, onClose, organization }: EditTenantDial
           </DialogDescription>
         </DialogHeader>
         {open && (
-          <TenantForm initial={valoresIniciais(organization)} onSave={salvar} onSaved={onClose} />
+          <div className="space-y-5">
+            <TenantForm initial={valoresIniciais(organization)} onSave={salvar} onSaved={onClose} />
+            <TenantInterfaceEditor id={organization.id} initial={organization.interface_settings} />
+          </div>
         )}
       </DialogContent>
     </Dialog>
