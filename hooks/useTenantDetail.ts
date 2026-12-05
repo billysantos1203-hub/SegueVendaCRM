@@ -24,6 +24,8 @@ export interface TenantOrganization {
   suspended_kind?: TipoDeSuspensao | null;
   created_at: string;
   settings: Record<string, unknown> | null;
+  /** Preferências atuais de navegação da organização. */
+  interface_settings: unknown;
   // Dados cadastrais editáveis (os mesmos de Configurações › Empresa).
   country: string | null;
   timezone: string | null;

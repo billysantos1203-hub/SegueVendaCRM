@@ -14,6 +14,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
+import { interfaceSettingsSchema, interfaceTemDestino } from "@/lib/navigation/interface";
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/admin/tenants/[id]
@@ -51,6 +52,7 @@ export async function GET(
       suspended_kind,
       created_at,
       settings,
+      interface_settings,
       country,
       timezone,
       locale,
@@ -215,6 +217,49 @@ export async function PATCH(
     return fail("validation_failed", "Invalid JSON body", 400, { requestId });
   }
   const parsed = tenantSchema.safeParse(raw);
+  const rawRecord = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : null;
+  if (rawRecord && Object.keys(rawRecord).length === 1 && "interface_settings" in rawRecord) {
+    const interfaceParsed = interfaceSettingsSchema.safeParse(rawRecord.interface_settings);
+    if (!interfaceParsed.success || !interfaceTemDestino(interfaceParsed.data, "admin")) {
+      return fail("validation_failed", "Interface inválida: selecione ao menos uma área.", 400, {
+        requestId,
+        ...(interfaceParsed.success ? {} : { details: interfaceParsed.error.flatten() }),
+      });
+    }
+    const admin = createAdminClient();
+    const { data: org, error } = await admin
+      .from("organizations")
+      .update({ interface_settings: interfaceParsed.data })
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    if (!org) return fail("not_found", "Tenant not found", 404, { requestId });
+    void audit({
+      action: "org.updated",
+      actorUserId: adminCtx.user.id,
+      actingAsPlatformAdmin: true,
+      bypassedRls: true,
+      organizationId: id,
+      resourceType: "organization",
+      resourceId: id,
+      requestId,
+      metadata: { fields_changed: ["interface_settings"], via: "platform_admin" },
+    });
+    void admin.rpc("emit_event", {
+      p_event_type: "org.updated",
+      p_entity_kind: "organization",
+      p_entity_id: id,
+      p_payload: { organization_id: id },
+      p_metadata: { request_id: requestId, via: "platform_admin" },
+      p_organization_id: id,
+    }).then(({ error: eventError }) => {
+      if (eventError) logger.warn("[admin.tenants.patch] emit_event falhou", { requestId, erro: eventError.message });
+    });
+    return ok({ id }, { requestId });
+  }
   if (!parsed.success) {
     return fail("validation_failed", "Dados inválidos", 400, {
       requestId,
