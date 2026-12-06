@@ -60,6 +60,7 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { autorizaCron } from "@/lib/auth/cron-auth";
+import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +78,7 @@ interface ContactRow {
   wa_lid: string | null;
   phone_number: string | null;
   avatar_storage_path: string | null;
+  social_identity: string | null;
   kind: string | null;
   source_metadata: unknown;
 }
@@ -123,7 +125,7 @@ function sabeBuscarFoto(s: ChannelSessionRef, grupo = false): boolean {
   const adapter = getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider);
   return (
     Boolean(resolveSessionRef(s)) &&
-    Boolean(grupo ? adapter.fetchGroupPictureUrl : adapter.fetchProfilePictureUrl)
+    Boolean(grupo ? adapter.fetchGroupPictureUrl : adapter.fetchProfilePictureUrl && !adapter.profilePictureRequiresConversation)
   );
 }
 
@@ -146,13 +148,11 @@ async function handle(req: NextRequest): Promise<Response> {
   // declarada irreversível no produto; esta linha é o que sustenta isso.
   const { data: contatos, error: queryError } = await admin
     .from("contacts")
-    .select("id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path, kind, source_metadata")
+    .select("id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path, social_identity, kind, source_metadata")
     .eq("is_anonymized", false)
-    // Pessoas usam wa_identity; contatos de grupo guardam o chat id em metadata.
-    // Combina elegibilidade e vencimento num unico filtro logico.
-    .or(
-      `and(wa_identity.not.is.null,or(avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff})),and(kind.eq.whatsapp_group,or(avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff}))`,
-    )
+    // A DM social guarda social_identity; grupos guardam o chat id em metadata.
+    .or("wa_identity.not.is.null,social_identity.not.is.null,kind.eq.whatsapp_group")
+    .or(`avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff}`)
     .order("avatar_updated_at", { ascending: true, nullsFirst: true })
     .limit(SCAN_LIMIT);
 
@@ -196,7 +196,7 @@ async function handle(req: NextRequest): Promise<Response> {
       return (afetadas ?? []).length > 0;
     };
 
-    if (!chatId) {
+    if (!chatId && !c.social_identity) {
       await carimbar(null);
       semFoto++;
       continue;
@@ -206,7 +206,7 @@ async function handle(req: NextRequest): Promise<Response> {
       const { data: conversa } = await admin
         .from("conversations")
         .select(
-          `channel_sessions:channel_session_id (${CHANNEL_SESSION_REF_COLUMNS}, status, archived_at)`,
+          `provider_conversation_id, channel_sessions:channel_session_id (${CHANNEL_SESSION_REF_COLUMNS}, status, archived_at)`,
         )
         .eq("organization_id", c.organization_id)
         .eq("contact_id", c.id)
@@ -249,7 +249,12 @@ async function handle(req: NextRequest): Promise<Response> {
       const adapter = s ? getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider) : null;
       const buscarFoto =
         c.kind === "whatsapp_group" ? adapter?.fetchGroupPictureUrl : adapter?.fetchProfilePictureUrl;
-      if (!s || !sessionRef || !adapter || !buscarFoto) {
+      const providerConversationId =
+        typeof (conversa as { provider_conversation_id?: unknown } | null)?.provider_conversation_id === "string"
+          ? (conversa as { provider_conversation_id: string }).provider_conversation_id
+          : null;
+      const recipient = chatId ?? providerConversationId ?? "";
+      if (!s || !sessionRef || !adapter || !buscarFoto || !recipient) {
         // Sem sessão válida, sem `sessionRef` ou adapter sem `fetchProfilePictureUrl`
         // → "sem canal". Quem TEM conversa não cai para outra conexão; só o
         // contato sem conversa nenhuma usa a conexão da empresa (acima).
@@ -266,7 +271,8 @@ async function handle(req: NextRequest): Promise<Response> {
       const profilePictureURL = await buscarFoto.call(adapter, {
         organizationId: c.organization_id,
         sessionRef,
-        recipient: chatId,
+        recipient,
+        ...(providerConversationId ? { providerConversationId } : {}),
       });
       if (!profilePictureURL) {
         // Contato sem foto ou com privacidade fechada: estado normal, não erro.
@@ -275,8 +281,18 @@ async function handle(req: NextRequest): Promise<Response> {
         continue;
       }
 
-      const img = await fetch(profilePictureURL);
+      assertSafeOutboundUrl(profilePictureURL);
+      const img = await fetch(profilePictureURL, {
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!img.ok) {
+        await carimbar(null);
+        falhas++;
+        continue;
+      }
+      const contentType = img.headers.get("content-type")?.split(";")[0]?.toLowerCase();
+      if (contentType && !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(contentType)) {
         await carimbar(null);
         falhas++;
         continue;
@@ -294,7 +310,7 @@ async function handle(req: NextRequest): Promise<Response> {
       const path = `${c.organization_id}/avatars/${c.id}.jpg`;
       const { error: upErr } = await admin.storage
         .from("whatsapp-media")
-        .upload(path, buf, { contentType: "image/jpeg", upsert: true });
+        .upload(path, buf, { contentType: contentType ?? "image/jpeg", upsert: true });
       if (upErr) {
         await carimbar(null);
         falhas++;

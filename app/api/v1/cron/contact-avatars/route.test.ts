@@ -10,6 +10,7 @@ describe("chatIdDoContato", () => {
     wa_lid: null,
     phone_number: null,
     avatar_storage_path: null,
+    social_identity: null,
     kind: null,
     source_metadata: null,
   };

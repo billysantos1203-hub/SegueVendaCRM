@@ -400,7 +400,12 @@ export interface ChannelAdapter {
   fetchProfilePictureUrl?(input: ChannelTenantScope & {
     sessionRef: string;
     recipient: string;
+    /** Thread do provedor, quando o canal identifica a foto pela conversa. */
+    providerConversationId?: string | null;
   }): Promise<string | null>;
+
+  /** A busca da foto precisa do id da conversa, não serve como fallback de contato sem conversa. */
+  profilePictureRequiresConversation?: boolean;
 
   /**
    * URL da foto de um grupo, quando o canal oferece uma rota propria para grupos.
