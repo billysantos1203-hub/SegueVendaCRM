@@ -15,6 +15,7 @@
 import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { estruturaDeEmailEmCartao } from "./estrutura";
 
 export interface AvisoDeTrocaDeEmailOpcoes {
   marca: MarcaDeSaida;
@@ -35,24 +36,20 @@ export function buildAvisoDeTrocaDeEmail(opts: AvisoDeTrocaDeEmailOpcoes): {
   const oQueFazer = t("Se você não reconhece a mudança, fale com o administrador da sua empresa.");
   const deAgoraEmDiante = t("Este endereço deixa de receber os e-mails de acesso desta conta.");
 
-  const logo = opts.marca.logoUrl
-    ? `<p style="margin:0 0 24px"><img src="${escapeHtml(opts.marca.logoUrl)}" alt="${escapeHtml(opts.marca.nome)}" height="40" style="height:40px;width:auto;max-width:200px;border:0;display:block"></p>`
-    : "";
+  const rotuloData = t("Data da alteração");
 
-  const html = `<!doctype html>
-<html lang="${opts.idioma}">
-<body style="margin:0;padding:0;background:${NEUTROS_DE_SAIDA.fundo};font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:${NEUTROS_DE_SAIDA.texto}">
-  <div style="max-width:560px;margin:0 auto;padding:32px 24px">
-    ${logo}
-    <h1 style="font-size:20px;line-height:1.3;margin:0 0 16px;color:${NEUTROS_DE_SAIDA.texto}">
+  const html = estruturaDeEmailEmCartao(opts.marca, `
+    <h1 class="sv-title" style="font-size:22px;line-height:1.3;text-align:center;margin:0 0 20px;color:${NEUTROS_DE_SAIDA.texto}">
       ${escapeHtml(subject)}
     </h1>
-    <p style="margin:0 0 16px;font-size:15px;line-height:1.5">${escapeHtml(quando)}</p>
-    <p style="margin:0 0 16px;font-size:15px;line-height:1.5"><strong>${escapeHtml(oQueFazer)}</strong></p>
-    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">${escapeHtml(deAgoraEmDiante)}</p>
-  </div>
-</body>
-</html>`;
+    <p class="sv-text" style="margin:0 0 20px;font-size:15px;line-height:1.5;text-align:center;color:${NEUTROS_DE_SAIDA.texto}">${escapeHtml(quando)}</p>
+    <table role="presentation" class="sv-panel" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;background:${NEUTROS_DE_SAIDA.fundo};border-radius:8px"><tr><td style="padding:18px 20px;text-align:center">
+      <div class="sv-muted" style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};margin-bottom:6px">${escapeHtml(rotuloData)}</div>
+      <div class="sv-text" style="font-size:16px;font-weight:700;margin-bottom:14px;color:${NEUTROS_DE_SAIDA.texto}">${escapeHtml(opts.data)}</div>
+      <div class="sv-text" style="font-size:14px;line-height:1.5;font-weight:700;color:${NEUTROS_DE_SAIDA.texto}">${escapeHtml(oQueFazer)}</div>
+    </td></tr></table>
+    <p class="sv-muted" style="margin:20px 0 0;font-size:13px;line-height:1.5;text-align:center;color:${NEUTROS_DE_SAIDA.suave}">${escapeHtml(deAgoraEmDiante)}</p>
+`, opts.idioma);
 
   const text = [quando, "", oQueFazer, "", deAgoraEmDiante].join("\n");
   return { subject, html, text };

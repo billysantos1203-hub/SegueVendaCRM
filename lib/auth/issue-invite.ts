@@ -27,6 +27,8 @@ export async function issueInvite(input: {
   inviteId?: string;
   issuedAt?: number;
   dispatch?: boolean;
+  /** Convite criado pela plataforma: usa a marca/logo da instalação. */
+  marcaDaInstalacao?: boolean;
   /**
    * O idioma do convite, quando quem chama já o sabe. Ausente, é resolvido pela
    * organização (`organizations.locale`) → `APP_LOCALE` → `pt-BR` (#4302).
@@ -69,7 +71,7 @@ export async function issueInvite(input: {
   // Falhas de infraestrutura não desfazem a organização já criada nem o link.
   if (input.dispatch !== false) {
     try {
-      const marca = await marcaDaSaida(input.organizationId, { semMemo: true });
+      const marca = await marcaDaSaida(input.marcaDaInstalacao ? null : input.organizationId, { semMemo: true });
       // A pessoa convidada ainda não tem preferência salva: o idioma vem da
       // organização que a convidou. Nunca lança — sem banco, sai em pt-BR.
       const idioma = input.idioma ?? (await idiomaDoEmailDaOrganizacao(input.organizationId));

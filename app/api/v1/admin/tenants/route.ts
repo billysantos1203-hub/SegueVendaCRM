@@ -201,6 +201,7 @@ export async function POST(req: NextRequest) {
           inviteId: org.invite_id,
           issuedAt: org.issued_at,
           dispatch: org.created,
+          marcaDaInstalacao: true,
         });
   return ok(
     {

@@ -2,7 +2,7 @@ import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 
-import { estruturaDeEmail } from "./estrutura";
+import { estruturaDeEmailEmCartao } from "./estrutura";
 import { preencher } from "./texto";
 
 /**
@@ -117,24 +117,23 @@ export function montarTemplateDeAcesso(
   // As chaves duplas ficam CRUAS de propósito: o GoTrue as substitui.
   const destino = "{{ .RedirectTo }}&token_hash={{ .TokenHash }}";
 
-  return estruturaDeEmail(
+  return estruturaDeEmailEmCartao(
     marca,
-    `    <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px;color:${NEUTROS_DE_SAIDA.texto}">
+    `    <h1 class="sv-title" style="font-size:24px;line-height:1.3;text-align:center;margin:0 0 20px;color:${NEUTROS_DE_SAIDA.texto}">
       ${escapeHtml(t.titulo)}
     </h1>
-    <p style="margin:0 0 16px;font-size:15px;line-height:1.5">
+    <p class="sv-text" style="margin:0 0 24px;font-size:15px;line-height:1.5;text-align:center;color:${NEUTROS_DE_SAIDA.texto}">
       ${escapeHtml(t.corpo)}
     </p>
-    <p style="margin:24px 0">
-      <a href="${destino}" style="display:inline-block;padding:12px 24px;background:${marca.accent};color:${marca.accentFg};border-radius:6px;text-decoration:none;font-weight:600">
+    <p style="margin:24px 0;text-align:center">
+      <a href="${destino}" style="display:inline-block;padding:14px 28px;background:${marca.accent};color:${marca.accentFg};border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;line-height:1.2">
         ${escapeHtml(t.botao)}
       </a>
     </p>
-    <p style="margin:0 0 8px;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
-      ${escapeHtml(traduzir("Ou copie e cole este link no navegador:", idioma))}<br>
-      <span style="word-break:break-all;color:${marca.accent}">${destino}</span>
+    <p style="margin:0 0 8px;font-size:12px;text-align:center;color:${NEUTROS_DE_SAIDA.suave}">
+      <a href="${destino}" class="sv-link-muted" style="color:${NEUTROS_DE_SAIDA.suave};text-decoration:underline">${escapeHtml(traduzir("Abrir link no navegador", idioma))}</a>
     </p>
-    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+    <p class="sv-muted" style="margin:24px 0 0;font-size:13px;line-height:1.5;text-align:center;color:${NEUTROS_DE_SAIDA.suave}">
       ${escapeHtml(t.rodape)}
     </p>`,
     idioma,

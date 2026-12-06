@@ -26,7 +26,7 @@ import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 
-import { estruturaDeEmail } from "./estrutura";
+import { estruturaDeEmailEmCartao } from "./estrutura";
 import { preencher } from "./texto";
 
 export interface InviteEmailOptions {
@@ -54,8 +54,7 @@ export function buildInviteEmail(opts: InviteEmailOptions): {
     timeZone: "America/Sao_Paulo",
   });
   const marca = opts.marca.nome;
-  const subject = t("{convidador} convidou você para a {organizacao} no {marca}", {
-    convidador: opts.inviterName,
+  const subject = t("Seu convite para {organizacao} | {marca}", {
     organizacao: opts.orgName,
     marca,
   });
@@ -65,25 +64,29 @@ export function buildInviteEmail(opts: InviteEmailOptions): {
   // mesmo dicionário do seletor de papel, então em espanhol sai « Asesor ».
   const papel = traduzir(rotuloDoPapel(opts.role), idioma);
 
-  const html = estruturaDeEmail(
+  const html = estruturaDeEmailEmCartao(
     opts.marca,
-    `    <h1 style="font-size:22px;line-height:1.3;margin:0 0 16px;color:${NEUTROS_DE_SAIDA.texto}">
+    `    <h1 class="sv-title" style="font-size:24px;line-height:1.3;text-align:center;margin:0 0 24px;color:${NEUTROS_DE_SAIDA.texto}">
       ${escapeHtml(t("Você foi convidado para a {organizacao}", { organizacao: opts.orgName }))}
     </h1>
-    <p style="margin:0 0 16px;font-size:15px;line-height:1.5">
-      ${escapeHtml(t("{convidador} convidou você como", { convidador: opts.inviterName }))}
-      <strong>${escapeHtml(papel)}</strong> ${escapeHtml(t("no {marca}.", { marca }))}
+    <table role="presentation" class="sv-panel" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 24px;background:${NEUTROS_DE_SAIDA.fundo};border-radius:8px"><tr><td style="padding:18px 20px">
+      <div class="sv-muted" style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};margin-bottom:6px">${escapeHtml(t("Empresa"))}</div>
+      <div class="sv-text" style="font-size:18px;font-weight:700;margin-bottom:16px;color:${NEUTROS_DE_SAIDA.texto}">${escapeHtml(opts.orgName)}</div>
+      <div class="sv-muted" style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};margin-bottom:6px">${escapeHtml(t("Perfil"))}</div>
+      <div class="sv-accent-text" style="font-size:16px;font-weight:700;color:${opts.marca.accent}">${escapeHtml(papel)}</div>
+    </td></tr></table>
+    <p class="sv-muted" style="margin:0 0 24px;font-size:14px;line-height:1.5;text-align:center;color:${NEUTROS_DE_SAIDA.suave}">
+      ${escapeHtml(t("{convidador} convidou você para participar do {marca}.", { convidador: opts.inviterName, marca }))}
     </p>
-    <p style="margin:24px 0">
-      <a href="${escapeHtml(opts.acceptUrl)}" style="display:inline-block;padding:12px 24px;background:${opts.marca.accent};color:${opts.marca.accentFg};border-radius:6px;text-decoration:none;font-weight:600">
+    <p style="margin:24px 0;text-align:center">
+      <a href="${escapeHtml(opts.acceptUrl)}" style="display:inline-block;padding:14px 28px;background:${opts.marca.accent};color:${opts.marca.accentFg};border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;line-height:1.2">
         ${escapeHtml(t("Aceitar convite"))}
       </a>
     </p>
-    <p style="margin:0 0 8px;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
-      ${escapeHtml(t("Ou copie e cole este link no navegador:"))}<br>
-      <span style="word-break:break-all;color:${opts.marca.accent}">${escapeHtml(opts.acceptUrl)}</span>
+    <p style="margin:0 0 8px;font-size:12px;text-align:center;color:${NEUTROS_DE_SAIDA.suave}">
+      <a href="${escapeHtml(opts.acceptUrl)}" class="sv-link-muted" style="color:${NEUTROS_DE_SAIDA.suave};text-decoration:underline">${escapeHtml(t("Abrir convite no navegador"))}</a>
     </p>
-    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+    <p class="sv-muted" style="margin:24px 0 0;font-size:13px;line-height:1.5;text-align:center;color:${NEUTROS_DE_SAIDA.suave}">
       ${escapeHtml(t("Este link expira em"))} <strong>${expiresStr}</strong>. ${escapeHtml(t("Se você não esperava este convite, pode ignorá-lo."))}
     </p>`,
     idioma,

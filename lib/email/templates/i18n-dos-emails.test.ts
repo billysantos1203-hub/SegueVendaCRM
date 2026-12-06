@@ -89,7 +89,7 @@ describe("(a) acesso: assunto e corpo no mesmo idioma", () => {
     );
     expect(html).toContain("Confirmar correo");
     expect(html).toContain("Si no creaste esta cuenta, ignora este correo.");
-    expect(html).toContain("O copia y pega este enlace en el navegador:");
+    expect(html).toContain("Abrir enlace en el navegador");
 
     // O defeito do #4302 era este: o assunto mudava e o corpo ficava em PT (ou
     // o contrário). Nenhuma frase portuguesa pode sobrar neste e-mail.
@@ -138,16 +138,16 @@ describe("(a) convite de time: assunto e corpo no mesmo idioma", () => {
     const idioma = idiomaDe("es");
     const { subject, html, text } = buildInviteEmail({ ...CONVITE, idioma });
 
-    expect(subject).toBe("Ana te invitó a Equipe Sintética en Acme");
+    expect(subject).toBe("Tu invitación a Equipe Sintética | Acme");
     expect(html).toContain('<html lang="es">');
     expect(html).toContain("Te invitaron a Equipe Sintética");
     // O papel vem do rótulo traduzido, não do código (`agent`).
-    expect(html).toContain("<strong>Asesor</strong>");
-    expect(html).toContain("Ana te invitó como");
+    expect(html).toContain("Asesor");
+    expect(html).toContain("Ana te invitó a participar en Acme.");
     expect(html).toContain("Aceptar invitación");
     expect(html).toContain("Este enlace caduca el");
     expect(html).toContain("Si no esperabas esta invitación, puedes ignorarla.");
-    expect(html).toContain("O copia y pega este enlace en el navegador:");
+    expect(html).toContain("Abrir invitación en el navegador");
 
     expect(text.split("\n")[0]).toBe("Te invitaron a Equipe Sintética como Asesor en Acme.");
     expect(text).toContain("Aceptar: https://crm.exemplo.test/team/accept-invite/tok");
@@ -162,10 +162,10 @@ describe("(a) convite de time: assunto e corpo no mesmo idioma", () => {
     const idioma = idiomaDe("pt-BR");
     const { subject, html, text } = buildInviteEmail({ ...CONVITE, idioma });
 
-    expect(subject).toBe("Ana convidou você para a Equipe Sintética no Acme");
+    expect(subject).toBe("Seu convite para Equipe Sintética | Acme");
     expect(html).toContain('<html lang="pt-BR">');
     expect(html).toContain("Você foi convidado para a Equipe Sintética");
-    expect(html).toContain("<strong>Atendente</strong>");
+    expect(html).toContain("Atendente");
     expect(html).toContain("Aceitar convite");
     expect(text.split("\n")[0]).toBe(
       "Você foi convidado para a Equipe Sintética como Atendente no Acme.",
@@ -271,7 +271,7 @@ function dentroDeTraducao(no: ts.Node): boolean {
   return false;
 }
 
-const MOLDES = ["acesso-gotrue.ts", "invite.ts", "ai-budget-alarm.tsx"] as const;
+const MOLDES = ["acesso-gotrue.ts", "invite.ts", "aviso-de-troca-de-email.ts", "ai-budget-alarm.tsx"] as const;
 
 describe("(d) nenhum molde guarda texto fixo fora do dicionário", () => {
   it.each(MOLDES)("%s: toda prosa em português passa por t()/traduzir()", (arquivo) => {
