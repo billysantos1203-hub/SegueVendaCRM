@@ -9,6 +9,7 @@ import { zernioCredsForAccountId } from "../zernio/credentials";
 import { socialMessageId, SOCIAL_PROVIDER } from "./catalog";
 import { recusaDeFormatoDaRede } from "./formato-do-envio";
 import { socialRequest } from "./client";
+import { fotoDaConversaSocial } from "./foto-do-contato";
 import { FalhaDeEnvioDoCanal } from "../falha-de-envio";
 import type { ChannelAdapter } from "../types";
 
@@ -43,6 +44,21 @@ export const socialAdapter: ChannelAdapter = {
   // (`/v1/whatsapp/conversions`). Herdada, ela fazia a escolha do canal da venda
   // parar numa conversa de Instagram/Facebook e pular a de WhatsApp que tem ponte.
   reportConversion: undefined,
+  profilePictureRequiresConversation: true,
+  async fetchProfilePictureUrl(input) {
+    if (!input.providerConversationId) return null;
+    const creds = await zernioCredsForAccountId(createAdminClient(), {
+      organizationId: input.organizationId,
+      accountId: input.sessionRef,
+    });
+    if (!creds) return null;
+    return fotoDaConversaSocial({
+      organizationId: input.organizationId,
+      accountId: input.sessionRef,
+      conversationId: input.providerConversationId,
+      apiKey: creds.apiKey,
+    });
+  },
   async checkHealth(input) {
     const db = createAdminClient();
     const { data } = await db

@@ -20,7 +20,9 @@ const ORG = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const CAMINHO = `${ORG}/avatars/${CONTATO}.jpg`;
 
 /** Chamadas feitas ao `fetchProfilePictureUrl` do adapter. */
-const pedidos: Array<{ organizationId: string; sessionRef: string; recipient: string }> = [];
+const pedidos: Array<{ organizationId: string; sessionRef: string; recipient: string; providerConversationId?: string }> = [];
+let socialTemFoto = false;
+const filtrosDaSelecao: string[] = [];
 /** Patches recebidos pelo UPDATE de `contacts` (carimbos). */
 const updates: Record<string, unknown>[] = [];
 /** Linhas devolvidas pelo carimbo: [] = contato anonimizado no meio. */
@@ -45,14 +47,15 @@ vi.mock("@/lib/channels", () => ({
     return null;
   },
   getAdapter: (provider: string) => {
-    // O adapter social (Instagram/Facebook) não expõe foto de perfil: é o
-    // canal que não tem `fetchProfilePictureUrl`.
-    if (provider === "zernio_social") return {};
+    // A maioria dos testes usa o dublê legado sem a capacidade de foto social.
+    if (provider === "zernio_social" && !socialTemFoto) return {};
     return {
+      ...(provider === "zernio_social" ? { profilePictureRequiresConversation: true } : {}),
       fetchProfilePictureUrl: async (input: {
         organizationId: string;
         sessionRef: string;
         recipient: string;
+        providerConversationId?: string;
       }) => {
         pedidos.push(input);
         return "https://cdn.exemplo.invalid/foto.jpg";
@@ -84,6 +87,10 @@ vi.mock("@/lib/supabase/admin", () => ({
                   Promise.resolve({ data: dados, error: null }).then(ok);
               }
               if (prop === "maybeSingle") return async () => ({ data: dados, error: null });
+              if (prop === "or" && tabela === "contacts") return (filtro: string) => {
+                filtrosDaSelecao.push(filtro);
+                return proxy;
+              };
               return () => proxy;
             },
           },
@@ -132,6 +139,8 @@ const SOCIAL = {
 let sessoesDaEmpresa: unknown[] = [SOCIAL];
 
 beforeEach(() => {
+  socialTemFoto = false;
+  filtrosDaSelecao.length = 0;
   pedidos.length = 0;
   updates.length = 0;
   linhasAfetadas = [{ id: CONTATO }];
@@ -329,5 +338,56 @@ describe("cron de fotos: a foto vem da conexão da conversa do contato", () => {
     expect(pedidos).toEqual([]);
     expect(carimbouSemFoto()).toBe(true);
     expect(gravouCaminho()).toBe(false);
+  });
+
+  it("Direct: seleciona contato social sem telefone e passa a thread para buscar a foto", async () => {
+    socialTemFoto = true;
+    linhaDoContato = {
+      id: CONTATO,
+      organization_id: ORG,
+      wa_identity: null,
+      wa_lid: null,
+      phone_number: null,
+      social_identity: "instagram:conta-social-da-empresa:pessoa-1",
+      avatar_storage_path: null,
+    };
+    conversaDoContato = {
+      provider_conversation_id: "thread-social-1",
+      channel_sessions: SOCIAL,
+    };
+
+    await chamar();
+
+    expect(filtrosDaSelecao).toContain("wa_identity.not.is.null,social_identity.not.is.null,kind.eq.whatsapp_group");
+    expect(pedidos).toEqual([{
+      organizationId: ORG,
+      sessionRef: "conta-social-da-empresa",
+      recipient: "thread-social-1",
+      providerConversationId: "thread-social-1",
+    }]);
+    expect(gravouCaminho()).toBe(true);
+  });
+
+  it("não escolhe a sessão social para um contato sem conversa quando ela exige thread", async () => {
+    socialTemFoto = true;
+    linhaDoContato = {
+      id: CONTATO,
+      organization_id: ORG,
+      wa_identity: "phone:+5511999990000",
+      wa_lid: null,
+      phone_number: "+5511999990000",
+      avatar_storage_path: null,
+    };
+    conversaDoContato = null;
+    sessoesDaEmpresa = [
+      SOCIAL,
+      { provider: "waha", waha_session_name: "sessao-da-empresa", status: "WORKING", archived_at: null },
+    ];
+
+    await chamar();
+
+    expect(pedidos).toEqual([
+      { organizationId: ORG, sessionRef: "sessao-da-empresa", recipient: "5511999990000@c.us" },
+    ]);
   });
 });
