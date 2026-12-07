@@ -49,12 +49,12 @@ beforeEach(() => { chamadas = []; });
 afterEach(() => { globalThis.fetch = fetchOriginal; });
 
 describe("a sessão nasce ignorando o que o CRM não atende", () => {
-  it("a criação leva as quatro categorias", async () => {
+  it("a criação leva as quatro categorias com groups=false para permitir listar grupos", async () => {
     espionar({});
     await new WahaClient("http://w", "k").startSession("s1");
     const criacao = chamadas.find((c) => c.url.endsWith("/api/sessions") && c.metodo === "POST");
     expect((criacao?.corpo as { config?: { ignore?: unknown } })?.config?.ignore).toEqual({
-      status: true, broadcast: true, channels: true, groups: true,
+      status: true, broadcast: true, channels: true, groups: false,
     });
   });
 

@@ -126,10 +126,25 @@ export async function listarGruposDoNumero(
   e: { organizationId: string; channelSessionId: string },
 ): Promise<GrupoDoNumero[]> {
   const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
-  const [doCanal, gravados] = await Promise.all([
+  const [doCanalInicial, gravados] = await Promise.all([
     deps.listGroups(s.provider, s.sessionRef),
     deps.db.listarLinhas(e.organizationId, e.channelSessionId),
   ]);
+  let doCanal = doCanalInicial;
+  if (doCanal.length === 0 && s.groupsCapability === "full") {
+    try {
+      const liberou = await deps.setGroupIntake(s.provider, s.sessionRef, true);
+      if (liberou) {
+        doCanal = await deps.listGroups(s.provider, s.sessionRef);
+      }
+    } catch (err) {
+      logger.warn("grupos: não foi possível destravar listagem de grupos na sessão", {
+        organizationId: e.organizationId,
+        channelSessionId: e.channelSessionId,
+        causa: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const porId = new Map(gravados.map((l) => [l.group_chat_id, l]));
   const daLista = doCanal.map((g) => {
     const l = porId.get(g.chatId);
@@ -241,27 +256,12 @@ async function ligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: AlternarInp
 }
 
 /**
- * DESLIGAR: grava a linha PRIMEIRO, e só DEPOIS decide o filtro pela
- * contagem já gravada (I1). Duas razões, uma escrita:
- *
- *  - Escrita antes: se `gravarLinha` falhar, o erro sobe puro e o WhatsApp
- *    nunca foi tocado — não existe mais o caminho em que o filtro desliga e a
- *    linha fica presa "ligada" porque a escrita quebrou depois.
- *  - Recontar DEPOIS da escrita (em vez de excluir o alvo da contagem ANTES)
- *    resolve o bug de C1 de graça: desligar um grupo que já estava desligado
- *    é idempotente na escrita, e a recontagem seguinte reflete o estado REAL
- *    (outro grupo ainda ligado não some da conta) — sem precisar perguntar
- *    "o alvo já estava ligado?" à parte.
- *
- * Se a recontagem apontar zero ligados, tenta desligar o filtro. Uma falha
- * AQUI (recusa ou exceção) NÃO sobe para quem chamou: a linha já está
- * correta (o grupo está desligado no banco), e deixar o filtro ligado é a
- * direção segura — o ingest descarta mensagem de grupo não escolhido de
- * qualquer forma, então o pior efeito é barulho a mais, nunca vazamento. A
- * falha vira log estruturado e entra no metadata da auditoria, para dar para
- * achar depois.
+ * DESLIGAR: grava a linha como desligada no banco, mantendo a listagem de grupos
+ * destravada no transporte para que desligar o último grupo não volte a esconder
+ * os grupos do aparelho na tela Conexões › Grupos. O ingest descarta qualquer
+ * mensagem de grupo que não esteja ligado em `channel_session_groups`.
  */
-async function desligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: AlternarInput): Promise<{ enabled: boolean }> {
+async function desligarGrupo(deps: DepsDeGrupos, _s: SessaoComGrupos, e: AlternarInput): Promise<{ enabled: boolean }> {
   const row = await deps.db.gravarLinha(e.organizationId, e.channelSessionId, {
     group_chat_id: e.groupChatId,
     subject: e.subject,
@@ -269,27 +269,6 @@ async function desligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: Alternar
     enabled_at: null,
     enabled_by_user_id: null,
   });
-  const restantes = await deps.db.contarLigados(e.organizationId, e.channelSessionId);
-  const precisaDesligarFiltro = restantes === 0;
-  let filtroDesligado: boolean | null = null;
-  let motivoFalhaDoFiltro: string | null = null;
-  if (precisaDesligarFiltro) {
-    try {
-      filtroDesligado = await deps.setGroupIntake(s.provider, s.sessionRef, false);
-      if (!filtroDesligado) motivoFalhaDoFiltro = "recusado_pelo_whatsapp";
-    } catch (err) {
-      filtroDesligado = false;
-      motivoFalhaDoFiltro = err instanceof Error ? err.message : String(err);
-    }
-    if (!filtroDesligado) {
-      logger.warn("grupos: não deu para desligar o filtro de recebimento depois de desligar o último grupo", {
-        organizationId: e.organizationId,
-        channelSessionId: e.channelSessionId,
-        groupChatId: e.groupChatId,
-        causa: motivoFalhaDoFiltro,
-      });
-    }
-  }
   await deps.audit({
     action: "channel.group_disabled",
     organizationId: e.organizationId,
@@ -299,9 +278,9 @@ async function desligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: Alternar
     metadata: {
       channel_session_id: e.channelSessionId,
       group_chat_id: e.groupChatId,
-      filtro_trocado: precisaDesligarFiltro,
-      filtro_desligado: filtroDesligado,
-      motivo_falha_do_filtro: motivoFalhaDoFiltro,
+      filtro_trocado: false,
+      filtro_desligado: null,
+      motivo_falha_do_filtro: null,
     },
   });
   return { enabled: false };
