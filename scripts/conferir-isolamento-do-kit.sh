@@ -70,13 +70,15 @@ KIT="$ROOT/hostgator-setup-kit"
 
 release="${CONFERENCIA_KIT_RELEASE:-}"
 origem_das_tags="origin"
-if [ -z "$release" ] && [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
-  release="$(cd "$ROOT" && gh release view --json tagName -q .tagName 2>/dev/null || true)"
+origem_do_pai=""
+if [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+  pai="$(cd "$ROOT" && gh repo view --json parent -q '.parent | select(. != null) | .owner.login + "/" + .name' 2>/dev/null || true)"
+  [ -n "$pai" ] && origem_do_pai="https://github.com/$pai.git"
   if [ -z "$release" ]; then
-    pai="$(cd "$ROOT" && gh repo view --json parent -q '.parent | select(. != null) | .owner.login + "/" + .name' 2>/dev/null || true)"
-    if [ -n "$pai" ]; then
+    release="$(cd "$ROOT" && gh release view --json tagName -q .tagName 2>/dev/null || true)"
+    if [ -z "$release" ] && [ -n "${pai:-}" ]; then
       release="$(gh release view -R "$pai" --json tagName -q .tagName 2>/dev/null || true)"
-      [ -n "$release" ] && origem_das_tags="https://github.com/$pai.git"
+      [ -n "$release" ] && origem_das_tags="$origem_do_pai"
     fi
   fi
 fi
@@ -100,7 +102,13 @@ update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da
   if ! git -C "$ROOT" rev-parse -q --verify "refs/tags/$1^{commit}" >/dev/null; then
     local profundidade=""
     [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ] && profundidade="--depth=1"
-    git -C "$ROOT" fetch -q --no-tags $profundidade "$origem_das_tags" "+refs/tags/$1:refs/tags/$1"
+    if ! git -C "$ROOT" fetch -q --no-tags $profundidade "$origem_das_tags" "+refs/tags/$1:refs/tags/$1" 2>/dev/null; then
+      if [ -n "${origem_do_pai:-}" ] && [ "$origem_do_pai" != "$origem_das_tags" ]; then
+        git -C "$ROOT" fetch -q --no-tags $profundidade "$origem_do_pai" "+refs/tags/$1:refs/tags/$1"
+      else
+        return 1
+      fi
+    fi
   fi
   git -C "$ROOT" show "$1:hostgator-setup-kit/update.sh" > "$TMP/$1"
   printf '%s' "$TMP/$1"
@@ -153,8 +161,10 @@ conferir() {
 
 falhas=0
 conferir "update.sh deste checkout" "$KIT/update.sh" || falhas=$((falhas + 1))
-conferir "update.sh da última release ($release)" "$(update_sh_da "$release")" || falhas=$((falhas + 1))
+script_release="$(update_sh_da "$release")"
+conferir "update.sh da última release ($release)" "$script_release" || falhas=$((falhas + 1))
 if [ "$release" != "$ANTES_DO_FILTRO" ]; then
-  conferir "update.sh da $ANTES_DO_FILTRO (sem filtro por tabela)" "$(update_sh_da "$ANTES_DO_FILTRO")" || falhas=$((falhas + 1))
+  script_antes="$(update_sh_da "$ANTES_DO_FILTRO")"
+  conferir "update.sh da $ANTES_DO_FILTRO (sem filtro por tabela)" "$script_antes" || falhas=$((falhas + 1))
 fi
 [ "$falhas" -eq 0 ] || exit 1

@@ -32,9 +32,12 @@ describe("limpeza dos e-mails preserva a identidade distribuída", () => {
     const marca = caso.marca as MarcaDeSaida;
     const { html, text } = buildInviteEmail({ ...opcoes, marca, acceptUrl });
     const doc = new DOMParser().parseFromString(html, "text/html");
-    expect(doc.querySelector("a")?.getAttribute("href")).toBe(acceptUrl);
+    const links = [...doc.querySelectorAll("a")];
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.getAttribute("href")).toBe(acceptUrl);
+    }
     expect(doc.querySelector("img[onerror]")).toBeNull();
-    expect(doc.querySelector("span")?.textContent).toBe(acceptUrl);
     expect(text).toContain(acceptUrl);
     expect(html).toContain("&amp;b=&quot;&gt;&lt;img");
   });
