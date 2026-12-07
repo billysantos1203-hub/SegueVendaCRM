@@ -278,6 +278,27 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
       "(`vars.RELOGIO_LIGADO`), não uma adaptação de fork — mas ela fica no mapa para " +
       "que trocar a variável por outra coisa continue passando por revisão.",
   },
+  "publish-seguevenda.yml::validar-tag": {
+    condicao: null,
+    efeito:
+      "Valida que a tag pertence à main e decide se promove `stable`; sem `if:` de job.",
+  },
+  "publish-seguevenda.yml::build-and-test": {
+    condicao: null,
+    efeito:
+      "Constrói, publica em `linux/amd64` e executa os smoke tests sobre o digest publicado.",
+  },
+  "publish-seguevenda.yml::promover-stable": {
+    condicao:
+      "needs.validar-tag.outputs.promover_stable == 'true' && github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')",
+    efeito:
+      "Promove o canal `stable` somente em tags de release finais (`vX.Y.Z`) após todos os smoke tests.",
+  },
+  "publish-seguevenda.yml::imagens-amd64-ok": {
+    condicao: "always()",
+    efeito:
+      "Agregador final do workflow enxuto AMD64 do fork que rejeita falhas ou pulos indevidos.",
+  },
 };
 
 interface JobLido {
