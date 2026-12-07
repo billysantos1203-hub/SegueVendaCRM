@@ -34,6 +34,17 @@ async function redeDaConta(organizationId: string, accountId: string): Promise<s
   }
 }
 
+function participanteDaIdentidadeSocial(
+  socialIdentity: string | null | undefined,
+  accountId: string,
+): string | null {
+  if (!socialIdentity) return null;
+  const partes = socialIdentity.trim().split(":");
+  if (partes.length < 3 || partes[1] !== accountId) return null;
+  const participante = partes.slice(2).join(":").trim();
+  return participante || null;
+}
+
 export const socialAdapter: ChannelAdapter = {
   ...zernioAdapter,
   provider: SOCIAL_PROVIDER,
@@ -46,7 +57,8 @@ export const socialAdapter: ChannelAdapter = {
   reportConversion: undefined,
   profilePictureRequiresConversation: true,
   async fetchProfilePictureUrl(input) {
-    if (!input.providerConversationId) return null;
+    const participantId = participanteDaIdentidadeSocial(input.socialIdentity, input.sessionRef);
+    if (!input.providerConversationId && !participantId) return null;
     const creds = await zernioCredsForAccountId(createAdminClient(), {
       organizationId: input.organizationId,
       accountId: input.sessionRef,
@@ -55,7 +67,8 @@ export const socialAdapter: ChannelAdapter = {
     return fotoDaConversaSocial({
       organizationId: input.organizationId,
       accountId: input.sessionRef,
-      conversationId: input.providerConversationId,
+      conversationId: input.providerConversationId ?? null,
+      participantId,
       apiKey: creds.apiKey,
     });
   },

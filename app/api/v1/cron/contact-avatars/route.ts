@@ -253,7 +253,7 @@ async function handle(req: NextRequest): Promise<Response> {
         typeof (conversa as { provider_conversation_id?: unknown } | null)?.provider_conversation_id === "string"
           ? (conversa as { provider_conversation_id: string }).provider_conversation_id
           : null;
-      const recipient = chatId ?? providerConversationId ?? "";
+      const recipient = chatId ?? providerConversationId ?? c.social_identity ?? "";
       if (!s || !sessionRef || !adapter || !buscarFoto || !recipient) {
         // Sem sessão válida, sem `sessionRef` ou adapter sem `fetchProfilePictureUrl`
         // → "sem canal". Quem TEM conversa não cai para outra conexão; só o
@@ -273,6 +273,7 @@ async function handle(req: NextRequest): Promise<Response> {
         sessionRef,
         recipient,
         ...(providerConversationId ? { providerConversationId } : {}),
+        ...(c.social_identity ? { socialIdentity: c.social_identity } : {}),
       });
       if (!profilePictureURL) {
         // Contato sem foto ou com privacidade fechada: estado normal, não erro.

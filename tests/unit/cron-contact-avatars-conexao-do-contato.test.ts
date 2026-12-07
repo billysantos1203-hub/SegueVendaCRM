@@ -364,6 +364,7 @@ describe("cron de fotos: a foto vem da conexão da conversa do contato", () => {
       sessionRef: "conta-social-da-empresa",
       recipient: "thread-social-1",
       providerConversationId: "thread-social-1",
+      socialIdentity: "instagram:conta-social-da-empresa:pessoa-1",
     }]);
     expect(gravouCaminho()).toBe(true);
   });

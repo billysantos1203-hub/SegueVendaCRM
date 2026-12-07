@@ -6,6 +6,7 @@ const paginaSchema = z.object({
   data: z.array(z.object({
     id: z.string(),
     accountId: z.string(),
+    participantId: z.string().nullish(),
     participantPicture: z.string().nullish(),
   })),
   pagination: z.object({
@@ -19,6 +20,7 @@ type CacheDeFotos = {
   nextCursor: string | null;
   completo: boolean;
   fotos: Map<string, string | null>;
+  fotosPorParticipante: Map<string, string | null>;
 };
 
 // Uma rodada do cron pode consultar dezenas de conversas da mesma conta. A
@@ -27,23 +29,50 @@ const cache = new Map<string, CacheDeFotos>();
 const CACHE_MS = 60_000;
 const MAX_PAGINAS_POR_BUSCA = 20;
 
+function encontrarFoto(
+  entrada: CacheDeFotos,
+  conversationId: string | null | undefined,
+  participantId: string | null | undefined,
+): { achou: boolean; url: string | null } {
+  if (conversationId && entrada.fotos.has(conversationId)) {
+    return { achou: true, url: entrada.fotos.get(conversationId) ?? null };
+  }
+  if (participantId && entrada.fotosPorParticipante.has(participantId)) {
+    return { achou: true, url: entrada.fotosPorParticipante.get(participantId) ?? null };
+  }
+  if (participantId && entrada.fotos.has(participantId)) {
+    return { achou: true, url: entrada.fotos.get(participantId) ?? null };
+  }
+  return { achou: false, url: null };
+}
+
 export async function fotoDaConversaSocial(input: {
   organizationId: string;
   accountId: string;
-  conversationId: string;
+  conversationId?: string | null;
+  participantId?: string | null;
   apiKey: string;
 }): Promise<string | null> {
+  if (!input.conversationId && !input.participantId) return null;
+
   const chave = `${input.organizationId}:${input.accountId}`;
   let entrada = cache.get(chave);
   if (!entrada || entrada.expiresAt <= Date.now()) {
     for (const [id, antiga] of cache) {
       if (antiga.expiresAt <= Date.now()) cache.delete(id);
     }
-    entrada = { expiresAt: Date.now() + CACHE_MS, nextCursor: null, completo: false, fotos: new Map() };
+    entrada = {
+      expiresAt: Date.now() + CACHE_MS,
+      nextCursor: null,
+      completo: false,
+      fotos: new Map(),
+      fotosPorParticipante: new Map(),
+    };
     cache.set(chave, entrada);
   }
-  if (entrada.fotos.has(input.conversationId) || entrada.completo) {
-    return entrada.fotos.get(input.conversationId) ?? null;
+  const emCache = encontrarFoto(entrada, input.conversationId, input.participantId);
+  if (emCache.achou || entrada.completo) {
+    return emCache.url;
   }
 
   for (let pagina = 0; pagina < MAX_PAGINAS_POR_BUSCA; pagina++) {
@@ -56,11 +85,15 @@ export async function fotoDaConversaSocial(input: {
       // Um item de outra conta jamais vira foto de um contato deste tenant.
       if (conversa.accountId !== input.accountId) continue;
       entrada.fotos.set(conversa.id, conversa.participantPicture ?? null);
+      if (conversa.participantId) {
+        entrada.fotosPorParticipante.set(conversa.participantId, conversa.participantPicture ?? null);
+      }
     }
     entrada.nextCursor = resposta.pagination.nextCursor ?? null;
     entrada.completo = !resposta.pagination.hasMore || !entrada.nextCursor;
-    if (entrada.fotos.has(input.conversationId) || entrada.completo) break;
+    const encontrada = encontrarFoto(entrada, input.conversationId, input.participantId);
+    if (encontrada.achou || entrada.completo) return encontrada.url;
   }
 
-  return entrada.fotos.get(input.conversationId) ?? null;
+  return encontrarFoto(entrada, input.conversationId, input.participantId).url;
 }

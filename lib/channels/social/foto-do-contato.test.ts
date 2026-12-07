@@ -36,4 +36,32 @@ describe("foto da conversa social", () => {
     await fotoDaConversaSocial({ organizationId: "org-outra", accountId: "conta-1", apiKey: "segredo", conversationId: "thread-alvo" });
     expect(pedidos).toHaveLength(2);
   });
+
+  it("encontra a foto pelo participantId quando provider_conversation_id difere do id listado", async () => {
+    pedidos.length = 0;
+    const { socialRequest } = await import("./client");
+    vi.mocked(socialRequest).mockImplementationOnce(async (_key: string, path: string) => {
+      pedidos.push(path);
+      return {
+        data: [
+          {
+            id: "29446745394989134",
+            accountId: "conta-ig",
+            participantId: "29446745394989134",
+            participantPicture: "https://cdn.example/ig-br9.jpg",
+          },
+        ],
+        pagination: { hasMore: false, nextCursor: null },
+      };
+    });
+    const url = await fotoDaConversaSocial({
+      organizationId: "org-ig",
+      accountId: "conta-ig",
+      conversationId: "6b15663ac18711973f15bec8",
+      participantId: "29446745394989134",
+      apiKey: "segredo",
+    });
+    expect(url).toBe("https://cdn.example/ig-br9.jpg");
+    expect(pedidos).toHaveLength(1);
+  });
 });

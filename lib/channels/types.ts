@@ -402,6 +402,8 @@ export interface ChannelAdapter {
     recipient: string;
     /** Thread do provedor, quando o canal identifica a foto pela conversa. */
     providerConversationId?: string | null;
+    /** Identidade social do contato (`<rede>:<conta>:<participante>`), quando houver. */
+    socialIdentity?: string | null;
   }): Promise<string | null>;
 
   /** A busca da foto precisa do id da conversa, não serve como fallback de contato sem conversa. */
