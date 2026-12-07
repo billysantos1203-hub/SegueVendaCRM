@@ -30,7 +30,7 @@ while IFS= read -r caminho || [ -n "$caminho" ]; do
     # O schema, em qualquer forma: baseline, migrations, MANIFEST, config.
     supabase/*) echo sim; exit 0 ;;
     # Quem aplica o schema e quem mede o resultado.
-    scripts/test-db.sh | scripts/test-update-com-dados.sh) echo sim; exit 0 ;;
+    scripts/test-db.sh | scripts/test-update-com-dados.sh | scripts/conferir-isolamento-do-kit.sh) echo sim; exit 0 ;;
     tests/invariants/*) echo sim; exit 0 ;;
     # O kit do self-hoster aplica o baseline no install e no update.
     hostgator-setup-kit/*) echo sim; exit 0 ;;

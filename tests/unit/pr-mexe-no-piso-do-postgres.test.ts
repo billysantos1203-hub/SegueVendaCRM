@@ -19,6 +19,7 @@ describe("pr-mexe-no-piso-do-postgres", () => {
     ["supabase/config.toml"],
     ["scripts/test-db.sh"],
     ["scripts/test-update-com-dados.sh"],
+    ["scripts/conferir-isolamento-do-kit.sh"],
     ["tests/invariants/isolamento-rls.test.ts"],
     ["hostgator-setup-kit/install.sh"],
     ["hostgator-setup-kit/update.sh"],

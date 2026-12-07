@@ -324,15 +324,50 @@ jobs:
         if: matrix.name == 'deskcomm-voice-agent'
         run: bash scripts/sonda-voice-agent-na-imagem.sh deskcomm-voice-agent:smoke
 
+      - name: Gravar digest aprovado nos smoke tests
+        env:
+          IMG_NAME: ${{ matrix.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          case "$DIGEST" in
+            sha256:[0-9a-f]*) ;;
+            *) echo "::error::Digest ausente ou inválido para ${IMG_NAME}: ${DIGEST}"; exit 1 ;;
+          esac
+          mkdir -p digests-aprovados
+          printf '%s\n' "$DIGEST" > "digests-aprovados/${IMG_NAME}.digest"
+
+      - name: Publicar artefato do digest aprovado
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.name }}
+          path: digests-aprovados/${{ matrix.name }}.digest
+          retention-days: 1
+          if-no-files-found: error
+
   promover-stable:
     needs: [validar-tag, build-and-test]
     if: needs.validar-tag.outputs.promover_stable == 'true' && github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      checks: read
       packages: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Exigir CI obrigatório aprovado no commit da tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: node scripts/exigir-ci-no-commit.mjs
+
+      - name: Baixar digests aprovados nos smoke tests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: digests-aprovados
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -341,7 +376,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Apontar stable para esta versão AMD64
+      - name: Apontar stable para os digests aprovados (AMD64)
         env:
           VERSAO: ${{ github.ref_name }}
         run: |
@@ -350,14 +385,22 @@ jobs:
           dono=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
           numero="${VERSAO#v}"
           for img in deskcommcrm deskcomm-worker deskcomm-scheduler deskcomm-voice-agent; do
-            manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}:${numero}" linux/amd64
+            arq="digests-aprovados/digest-${img}/${img}.digest"
+            [ -s "$arq" ] || { echo "::error::Digest aprovado ausente para ${img}: ${arq}"; exit 1; }
+            digest=$(tr -d '[:space:]' < "$arq")
+            case "$digest" in
+              sha256:[0-9a-f]*) ;;
+              *) echo "::error::Digest inválido para ${img}: ${digest}"; exit 1 ;;
+            esac
+            manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}@${digest}" linux/amd64
           done
           for img in deskcommcrm deskcomm-worker deskcomm-scheduler deskcomm-voice-agent; do
+            digest=$(tr -d '[:space:]' < "digests-aprovados/digest-${img}/${img}.digest")
             docker buildx imagetools create \
               --tag "${REGISTRY}/${dono}/${img}:stable" \
-              "${REGISTRY}/${dono}/${img}:${numero}"
+              "${REGISTRY}/${dono}/${img}@${digest}"
           done
-          echo "stable agora aponta para ${numero} (linux/amd64)"
+          echo "stable agora aponta para os digests aprovados da ${numero} (linux/amd64)"
 
   imagens-amd64-ok:
     if: always()

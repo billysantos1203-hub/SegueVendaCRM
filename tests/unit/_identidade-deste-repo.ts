@@ -67,6 +67,9 @@ export function donoDo(namespace: string): string {
 /** O dono deste repositório, derivado da âncora — ele não é escrito duas vezes. */
 export const DONO_DESTE_REPO = donoDo(NAMESPACE_DESTE_REPO);
 
+/** O nome deste repositório no GitHub (fork renomeado em relação ao upstream). */
+export const REPO_DESTE_REPO = "SegueVendaCRM";
+
 /**
  * O dono da conta que EXECUTA o workflow, ou `null` fora do GitHub Actions.
  *

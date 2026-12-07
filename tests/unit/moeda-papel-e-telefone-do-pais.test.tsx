@@ -192,7 +192,8 @@ describe("2. o convite de equipe diz o papel pelo nome", () => {
       expiresAt: new Date("2026-10-28T12:00:00.000Z"),
       marca: MARCA,
     });
-    expect(html).toContain("<strong>Atendente</strong>");
+    expect(html).toContain('class="sv-accent-text"');
+    expect(html).toContain(">Atendente</div>");
     expect(html).not.toContain(">agent<");
     expect(text.split("\n")[0]).toBe("Você foi convidado para a Clínica Bem Viver como Atendente no Vendas Turbo.");
   });
@@ -206,7 +207,7 @@ describe("2. o convite de equipe diz o papel pelo nome", () => {
       expiresAt: new Date("2026-10-28T12:00:00.000Z"),
       marca: MARCA,
     });
-    expect(html).toContain("<strong>papel-novo</strong>");
+    expect(html).toContain(">papel-novo</div>");
   });
 });
 

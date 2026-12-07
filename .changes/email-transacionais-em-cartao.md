@@ -1,5 +1,5 @@
 ---
-impacto: melhoria
+impacto: nada_mudou
 secao: alterado
 titulo: E-mails de conta padronizados em cartão claro e escuro
 ---
