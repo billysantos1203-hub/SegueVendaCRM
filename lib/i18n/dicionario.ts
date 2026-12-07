@@ -24057,7 +24057,6 @@ export const DICIONARIO: Traducoes = {
     es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
   },
   "Seu convite para {organizacao} | {marca}": { es: "Tu invitación a {organizacao} | {marca}" },
-  "Perfil": { es: "Perfil" },
   "{convidador} convidou você para participar do {marca}.": { es: "{convidador} te invitó a participar en {marca}." },
   "Abrir convite no navegador": { es: "Abrir invitación en el navegador" },
   "Abrir link no navegador": { es: "Abrir enlace en el navegador" },
