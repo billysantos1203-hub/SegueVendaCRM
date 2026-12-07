@@ -3,38 +3,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 
 /**
- * Ressincroniza o filtro de grupos de UMA sessão do canal com `channel_session_groups`
- * (pelo menos um grupo ligado = recebe grupos). Chamado onde o app (re)inicia a sessão:
- * conectar/reativar (`lib/channels/connect-*.ts`) e reconectar (rota `reconnect`). Sem isso, uma
- * sessão recriada nasce ignorando grupos e o banco segue dizendo "ligado".
+ * Mantém a listagem de grupos destravada na (re)conexão de uma sessão do canal
+ * (sempre pede `receber = true` ao transporte). Assim, números novos ou
+ * reconectados nunca ficam presos ignorando grupos na fonte quando ainda há
+ * zero grupos ligados em `channel_session_groups`.
  *
- * `aplicarFiltro` é a porta do transporte (lê antes e só escreve quando o valor difere —
- * sem reinício de sessão quando já está certo). Quem chama a monta; este módulo não nomeia
- * provedor.
+ * O descarte de mensagens de grupos não ativados segue garantido no ingest;
+ * `aplicarFiltro` lê antes e só escreve quando o valor difere (idempotente,
+ * sem reinício desnecessário de sessão quando já está certo).
  *
- * NUNCA lança: a conexão do número vale mais que o filtro, e o próximo "ligar" também
- * reconfere. Leitura do banco falhando = não mexe em nada (não dá para decidir às cegas).
- * `admin` é service role: a consulta filtra `organization_id` (vindo da sessão autenticada).
+ * NUNCA lança: a conexão do número vale mais que o filtro.
  */
 export async function sincronizarRecebimentoDeGrupos(
-  admin: SupabaseClient,
+  _admin: SupabaseClient,
   aplicarFiltro: ((sessionRef: string, receber: boolean) => Promise<boolean>) | undefined,
   e: { organizationId: string; channelSessionId: string; sessionRef: string },
 ): Promise<"sincronizado" | "nao_confirmado" | "sem_transporte" | "sem_leitura"> {
   if (typeof aplicarFiltro !== "function") return "sem_transporte";
-  let receber: boolean;
-  try {
-    const { count, error } = await admin
-      .from("channel_session_groups")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", e.organizationId)
-      .eq("channel_session_id", e.channelSessionId)
-      .eq("enabled", true);
-    if (error || typeof count !== "number") return "sem_leitura";
-    receber = count > 0;
-  } catch {
-    return "sem_leitura";
-  }
+  const receber = true;
   try {
     if (await aplicarFiltro(e.sessionRef, receber)) return "sincronizado";
   } catch (err) {

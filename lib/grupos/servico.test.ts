@@ -126,6 +126,38 @@ describe("listarGruposDoNumero", () => {
     const r = await listarGruposDoNumero(deps(), { organizationId: ORG, channelSessionId: SESS });
     expect(r).toHaveLength(2);
   });
+  it("quando listGroups vem vazio na primeira leitura, destrava o filtro e relê os grupos", async () => {
+    const d = deps();
+    d.listGroups = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ chatId: G1, subject: "Cliente A" }]);
+    const r = await listarGruposDoNumero(d, { organizationId: ORG, channelSessionId: SESS });
+    expect(d.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", true);
+    expect(d.listGroups).toHaveBeenCalledTimes(2);
+    expect(r).toEqual([
+      { chatId: G1, subject: "Cliente A", enabled: false, enabledAt: null, presente: true, iaResponde: false },
+    ]);
+  });
+  it("quando listGroups vem vazio e destravar falha ou retorna false, falha macio sem lançar", async () => {
+    const aviso = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const d1 = deps({ ligados: [G3_ORFAO], confirma: false });
+    d1.listGroups = vi.fn(async () => []);
+    const r1 = await listarGruposDoNumero(d1, { organizationId: ORG, channelSessionId: SESS });
+    expect(d1.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", true);
+    expect(d1.listGroups).toHaveBeenCalledTimes(1);
+    expect(r1).toHaveLength(1);
+    expect(r1[0]).toMatchObject({ chatId: G3_ORFAO, presente: false });
+
+    const d2 = deps();
+    d2.listGroups = vi.fn(async () => []);
+    d2.setGroupIntake = vi.fn(async () => {
+      throw new Error("transporte indisponivel");
+    });
+    await expect(listarGruposDoNumero(d2, { organizationId: ORG, channelSessionId: SESS })).resolves.toEqual([]);
+    expect(aviso).toHaveBeenCalled();
+    aviso.mockRestore();
+  });
 });
 
 describe("alternarGrupo", () => {
@@ -149,11 +181,21 @@ describe("alternarGrupo", () => {
     });
     expect(d.db.gravarLinha).not.toHaveBeenCalled();
   });
-  it("desligar o ÚLTIMO grupo volta a ignorar grupos", async () => {
+  it("desligar o ÚLTIMO grupo grava enabled=false sem desligar o filtro de listagem no transporte", async () => {
     const d = deps({ ligados: [G1] });
     await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: false })).resolves.toEqual({ enabled: false });
-    expect(d.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", false);
-    expect(d.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "channel.group_disabled" }));
+    expect(d.db.gravarLinha).toHaveBeenCalledWith(
+      ORG,
+      SESS,
+      expect.objectContaining({ group_chat_id: G1, enabled: false }),
+    );
+    expect(d.setGroupIntake).not.toHaveBeenCalled();
+    expect(d.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "channel.group_disabled",
+        metadata: expect.objectContaining({ filtro_trocado: false, filtro_desligado: null }),
+      }),
+    );
   });
   it("sem confirmação do WhatsApp, o grupo NÃO fica ligado e nada é gravado", async () => {
     const d = deps({ confirma: false });
@@ -205,7 +247,7 @@ describe("alternarGrupo", () => {
     );
   });
 
-  it("I1: desligar grava a linha ANTES de mexer no filtro — escrita falhando não desliga o WhatsApp", async () => {
+  it("I1: desligar grava a linha ANTES de qualquer auditoria — escrita falhando não audita", async () => {
     const d = deps({ ligados: [G1] });
     d.db.gravarLinha = vi.fn(async () => {
       throw new Error("banco fora do ar");
@@ -213,46 +255,6 @@ describe("alternarGrupo", () => {
     await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: false })).rejects.toThrow("banco fora do ar");
     expect(d.setGroupIntake).not.toHaveBeenCalled();
     expect(d.audit).not.toHaveBeenCalled();
-  });
-
-  it("I1: falha ao desligar o filtro DEPOIS da escrita não lança ao chamador; vira log e entra na auditoria", async () => {
-    const d = deps({ ligados: [G1] });
-    const aviso = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    d.setGroupIntake = vi.fn(async () => false);
-    const r = await alternarGrupo(d, { ...base, groupChatId: G1, ligar: false });
-    expect(r).toEqual({ enabled: false });
-    // A linha JÁ FOI gravada como desligada — é o estado correto, mesmo com o
-    // filtro do WhatsApp ainda ligado.
-    expect(d.db.gravarLinha).toHaveBeenCalledWith(
-      ORG,
-      SESS,
-      expect.objectContaining({ group_chat_id: G1, enabled: false }),
-    );
-    expect(d.audit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "channel.group_disabled",
-        metadata: expect.objectContaining({ filtro_trocado: true, filtro_desligado: false }),
-      }),
-    );
-    expect(aviso).toHaveBeenCalled();
-    aviso.mockRestore();
-  });
-
-  it("I1: exceção ao desligar o filtro DEPOIS da escrita também não lança, e a causa vai para o log/auditoria", async () => {
-    const d = deps({ ligados: [G1] });
-    const aviso = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    d.setGroupIntake = vi.fn(async () => {
-      throw new Error("transporte reiniciando");
-    });
-    const r = await alternarGrupo(d, { ...base, groupChatId: G1, ligar: false });
-    expect(r).toEqual({ enabled: false });
-    expect(d.audit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        metadata: expect.objectContaining({ filtro_desligado: false, motivo_falha_do_filtro: "transporte reiniciando" }),
-      }),
-    );
-    expect(aviso).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ causa: "transporte reiniciando" }));
-    aviso.mockRestore();
   });
 });
 

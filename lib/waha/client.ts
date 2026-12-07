@@ -38,12 +38,13 @@ import { TETO_DE_MIDIA_MS } from "@/lib/waha/teto-de-midia";
  * contêiner e entrado no banco DELE. Cortar na fonte é a única versão que
  * economiza as três coisas.
  *
- * ─── Grupos entram na lista, e isso não muda o produto ──────────────────────
+ * ─── Grupos destravados na listagem, sem vazar para a inbox ──────────────
  *
- * O CLAUDE.md manda pular o vínculo de CRM quando o chat termina em `@g.us`.
- * Já hoje nenhuma mensagem de grupo vira conversa, contato ou lead: o
- * comportamento visível é idêntico com ou sem esta linha. O que muda é parar
- * de pagar por elas. Quem um dia quiser grupos inverte a chave.
+ * No WAHA NOWEB, `ignore.groups: true` bloqueia também `GET /api/{session}/groups`,
+ * devolvendo lista vazia na tela Conexões › Grupos para números recém-conectados.
+ * Mantemos `groups: false` na criação para que o aparelho liste seus grupos
+ * normalmente; o ingest (`lib/waha/ingest.ts`) já descarta mensagens de grupos
+ * que não estejam explicitamente ativados em `channel_session_groups`.
  */
 export const CONVERSAS_IGNORADAS = {
   /** Os "estados" que os contatos publicam. Sozinhos eram 69% do arquivo. */
@@ -52,8 +53,8 @@ export const CONVERSAS_IGNORADAS = {
   broadcast: true,
   /** Canais / newsletters. */
   channels: true,
-  /** Ver o parágrafo acima: o CRM já os descarta na entrada. */
-  groups: true,
+  /** Mantido false para permitir listar grupos em Conexões › Grupos; o ingest filtra pelos ligados. */
+  groups: false,
 } as const;
 
 /**
