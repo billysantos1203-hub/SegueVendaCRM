@@ -1,9 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const execFileAsync = promisify(execFile);
 
 const RAIZ = process.cwd();
 const SCRIPT = path.join(RAIZ, "scripts/exigir-ci-no-commit.mjs");
@@ -22,11 +25,12 @@ const RESPOSTAS = new Map<string, { status?: number; paginas: CheckRunMock[][] }
 let servidor: http.Server;
 let baseUrl = "";
 
-function rodarGate(sha: string): { codigo: number; saida: string } {
+async function rodarGate(sha: string): Promise<{ codigo: number; saida: string }> {
   try {
-    const stdout = execFileSync("node", [SCRIPT], {
+    const { stdout, stderr } = await execFileAsync("node", [SCRIPT], {
       cwd: RAIZ,
       encoding: "utf8",
+      timeout: 15_000,
       env: {
         ...process.env,
         GITHUB_REPOSITORY: "billysantos1203-hub/SegueVendaCRM",
@@ -35,11 +39,11 @@ function rodarGate(sha: string): { codigo: number; saida: string } {
         GITHUB_API_URL: baseUrl,
       },
     });
-    return { codigo: 0, saida: stdout };
+    return { codigo: 0, saida: `${stdout}\n${stderr}` };
   } catch (erro) {
-    const falha = erro as { status?: number; stdout?: string; stderr?: string };
+    const falha = erro as { code?: number | string; stdout?: string; stderr?: string };
     return {
-      codigo: falha.status ?? 1,
+      codigo: typeof falha.code === "number" ? falha.code : 1,
       saida: `${falha.stdout ?? ""}\n${falha.stderr ?? ""}`,
     };
   }
@@ -85,6 +89,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  servidor.closeAllConnections?.();
   await new Promise<void>((resolve, reject) => {
     servidor.close((err) => (err ? reject(err) : resolve()));
   });
@@ -101,7 +106,7 @@ function makeRun(
 }
 
 describe("scripts/exigir-ci-no-commit.mjs", () => {
-  it("libera quando verify, invariants e invariants-majors (15 e 17) passaram (inclusive em 2 páginas)", () => {
+  it("libera quando verify, invariants e invariants-majors (15 e 17) passaram (inclusive em 2 páginas)", async () => {
     const pagina1 = [
       ...Array.from({ length: 98 }, (_, i) => makeRun(i + 1, `outro-${i}`)),
       makeRun(201, "verify"),
@@ -113,40 +118,43 @@ describe("scripts/exigir-ci-no-commit.mjs", () => {
     ];
     RESPOSTAS.set("1111111111111111111111111111111111111111", { paginas: [pagina1, pagina2] });
 
-    const r = rodarGate("1111111111111111111111111111111111111111");
+    const r = await rodarGate("1111111111111111111111111111111111111111");
     expect(r.codigo).toBe(0);
     expect(r.saida).toContain("todos os checks obrigatórios do CI passaram");
   });
 
-  it("bloqueia quando o CI está ausente no commit", () => {
-    const r = rodarGate("2222222222222222222222222222222222222222");
+  it("bloqueia quando o CI está ausente no commit", async () => {
+    const r = await rodarGate("2222222222222222222222222222222222222222");
     expect(r.codigo).toBe(1);
     expect(r.saida).toContain("verify: ausente");
     expect(r.saida).toContain("invariants-majors (15): ausente");
     expect(r.saida).toContain("invariants-majors (17): ausente");
   });
 
-  it.each(["in_progress", "queued"])("bloqueia quando algum check obrigatório está pendente (%s)", (estado) => {
-    const sha = estado === "in_progress"
-      ? "3333333333333333333333333333333333333333"
-      : "4444444444444444444444444444444444444444";
-    RESPOSTAS.set(sha, {
-      paginas: [[
-        makeRun(1, "verify"),
-        makeRun(2, "invariants"),
-        makeRun(3, "invariants-majors (15)", estado, null),
-        makeRun(4, "invariants-majors (17)"),
-      ]],
-    });
+  it.each(["in_progress", "queued"])(
+    "bloqueia quando algum check obrigatório está pendente (%s)",
+    async (estado) => {
+      const sha = estado === "in_progress"
+        ? "3333333333333333333333333333333333333333"
+        : "4444444444444444444444444444444444444444";
+      RESPOSTAS.set(sha, {
+        paginas: [[
+          makeRun(1, "verify"),
+          makeRun(2, "invariants"),
+          makeRun(3, "invariants-majors (15)", estado, null),
+          makeRun(4, "invariants-majors (17)"),
+        ]],
+      });
 
-    const r = rodarGate(sha);
-    expect(r.codigo).toBe(1);
-    expect(r.saida).toContain(`invariants-majors (15): pendente (${estado})`);
-  });
+      const r = await rodarGate(sha);
+      expect(r.codigo).toBe(1);
+      expect(r.saida).toContain(`invariants-majors (15): pendente (${estado})`);
+    },
+  );
 
   it.each(["failure", "cancelled", "skipped"])(
     "bloqueia quando algum check obrigatório não terminou em success (%s)",
-    (conclusao) => {
+    async (conclusao) => {
       const sha =
         conclusao === "failure"
           ? "5555555555555555555555555555555555555555"
@@ -162,23 +170,23 @@ describe("scripts/exigir-ci-no-commit.mjs", () => {
         ]],
       });
 
-      const r = rodarGate(sha);
+      const r = await rodarGate(sha);
       expect(r.codigo).toBe(1);
       expect(r.saida).toContain(`invariants-majors (17): nao aprovado (${conclusao})`);
     },
   );
 
-  it("bloqueia quando invariants está verde mas falta alguma major explícita (PG15/PG17)", () => {
+  it("bloqueia quando invariants está verde mas falta alguma major explícita (PG15/PG17)", async () => {
     RESPOSTAS.set("8888888888888888888888888888888888888888", {
       paginas: [[makeRun(1, "verify"), makeRun(2, "invariants"), makeRun(3, "invariants-majors (17)")]],
     });
 
-    const r = rodarGate("8888888888888888888888888888888888888888");
+    const r = await rodarGate("8888888888888888888888888888888888888888");
     expect(r.codigo).toBe(1);
     expect(r.saida).toContain("invariants-majors (15): ausente");
   });
 
-  it("usa o check-run mais recente por ID: rerun falho depois de verde bloqueia", () => {
+  it("usa o check-run mais recente por ID: rerun falho depois de verde bloqueia", async () => {
     RESPOSTAS.set("9999999999999999999999999999999999999999", {
       paginas: [[
         makeRun(10, "verify"),
@@ -189,12 +197,12 @@ describe("scripts/exigir-ci-no-commit.mjs", () => {
       ]],
     });
 
-    const r = rodarGate("9999999999999999999999999999999999999999");
+    const r = await rodarGate("9999999999999999999999999999999999999999");
     expect(r.codigo).toBe(1);
     expect(r.saida).toContain("invariants-majors (15): nao aprovado (failure)");
   });
 
-  it("usa o check-run mais recente por ID: rerun verde depois de falho libera", () => {
+  it("usa o check-run mais recente por ID: rerun verde depois de falho libera", async () => {
     RESPOSTAS.set("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {
       paginas: [[
         makeRun(10, "verify", "completed", "failure"),
@@ -205,11 +213,11 @@ describe("scripts/exigir-ci-no-commit.mjs", () => {
       ]],
     });
 
-    const r = rodarGate("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    const r = await rodarGate("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     expect(r.codigo).toBe(0);
   });
 
-  it("ignora check-run de app externo com o mesmo nome", () => {
+  it("ignora check-run de app externo com o mesmo nome", async () => {
     RESPOSTAS.set("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", {
       paginas: [[
         makeRun(1, "verify", "completed", "success", "terceiro-qualquer"),
@@ -219,14 +227,14 @@ describe("scripts/exigir-ci-no-commit.mjs", () => {
       ]],
     });
 
-    const r = rodarGate("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    const r = await rodarGate("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
     expect(r.codigo).toBe(1);
     expect(r.saida).toContain("verify: ausente");
   });
 
-  it("falha fechado quando a API do GitHub devolve erro HTTP 500", () => {
+  it("falha fechado quando a API do GitHub devolve erro HTTP 500", async () => {
     RESPOSTAS.set("cccccccccccccccccccccccccccccccccccccccc", { status: 500, paginas: [] });
-    const r = rodarGate("cccccccccccccccccccccccccccccccccccccccc");
+    const r = await rodarGate("cccccccccccccccccccccccccccccccccccccccc");
     expect(r.codigo).toBe(1);
     expect(r.saida).toContain("HTTP 500");
   });
