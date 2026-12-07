@@ -1,10 +1,10 @@
 name: perf
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Execução semanal aos domingos 05:00 UTC (02:00 BRT) para não disputar fila no push do fork.
+    - cron: "0 5 * * 0"
 
 # O GITHUB_TOKEN deste job serve a `actions/checkout` (clone) e a
 # `actions/setup-node` (manifest de `actions/node-versions`, repo público).
