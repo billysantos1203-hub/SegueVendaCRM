@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { combinarInterfaces } from "@/lib/navigation/interface";
+import { combinarInterfaces, lerInterface } from "@/lib/navigation/interface";
 /**
  * Server-side auth helpers — load AuthUser, resolve active org, gate routes.
  *
@@ -561,7 +561,7 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
     // errado.
     const { data: orgDoSuporte } = await createAdminClient()
       .from("organizations")
-      .select("timezone, currency, country")
+      .select("timezone, currency, country, interface_settings")
       .eq("id", authUser.support.organization_id)
       .maybeSingle();
     return {
@@ -571,6 +571,9 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
       timezone: orgDoSuporte?.timezone ?? null,
       currency: orgDoSuporte?.currency ?? null,
       country: orgDoSuporte?.country ?? null,
+      interface_settings: orgDoSuporte?.interface_settings == null
+        ? undefined
+        : lerInterface(orgDoSuporte.interface_settings).settings,
       // `fn_support_context` só devolve status 'active' com a org em 'active'
       // (`o.status <> 'active'` vira 'revoked'), e a linha acima já saiu.
       org_status: STATUS_OPERANTE,
