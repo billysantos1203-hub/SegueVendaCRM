@@ -195,6 +195,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_create_task": { tokens: 736, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_list_tasks": { tokens: 901, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_update_task": { tokens: 919, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_google_ads_list_accounts": { tokens: 49, motivo: "piloto Google Ads (carteira BGS, apenasHumano): listagem somente leitura de contas autorizadas" },
+  "crm_google_ads_get_report": { tokens: 281, motivo: "piloto Google Ads (carteira BGS, apenasHumano): leitura completa comparativa 7d/7d" },
+  "crm_google_ads_weekly_proposal": { tokens: 144, motivo: "piloto Google Ads (carteira BGS, apenasHumano): prévia semanal aguardando aprovação" },
+  "crm_google_ads_propose_changes": { tokens: 2060, motivo: "piloto Google Ads (carteira BGS, apenasHumano): pré-valida (validateOnly) e aponta requires_spend_confirmation sem gerar código de autoaprovação (+8 ao separar review_reference e confirmação de reativação)" },
+  "crm_google_ads_execute_plan": { tokens: 269, motivo: "piloto Google Ads (carteira BGS, apenasHumano): dry_run padrão, execução real bloqueada sem flag + aprovação humana de sessão e confirm_spend_reactivation (-19)" },
   "crm_enroll_followup_flow": { tokens: 365, motivo: BASE },
   "crm_cancel_followup": { tokens: 254, motivo: BASE },
   "crm_close_demand": { tokens: 244, motivo: BASE },
@@ -319,7 +324,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
 // só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
 // não somado à mão: 49408 = 48818 + 228 + 362.
-const TETO_TOTAL = 49437;
+// +2803 com as 5 ferramentas do piloto Google Ads (49 + 281 + 144 + 2060 + 269, todas apenasHumano). MEDIDO pelo teste: 52236.
+const TETO_TOTAL = 52236;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
