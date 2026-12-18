@@ -71,9 +71,37 @@ export function execucaoRealPilotoHabilitada(
   return (valorBruto ?? "").trim().toLowerCase() === "true";
 }
 
+/**
+ * Allowlist fail-closed de contas liberadas para escrita real na Google Ads API.
+ * Ausente/vazia => Set vazio (todas as contas ficam somente leitura + dry-run).
+ */
+export function lerAllowlistExecucaoRealPiloto(
+  valorBruto = process.env.GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS,
+): Set<string> {
+  return lerAllowlistClientesPiloto(valorBruto);
+}
+
+/**
+ * Verifica se a conta específica pode executar mutações reais (não-dry-run).
+ * Exige simultaneamente flag global `"true"` E o Customer ID presente em
+ * `GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS` (fail-closed por conta).
+ */
+export function execucaoRealPilotoHabilitadaParaConta(
+  customerId: string,
+  flagBruta = process.env.GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED,
+  allowlistBruta = process.env.GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS,
+): boolean {
+  if (!execucaoRealPilotoHabilitada(flagBruta)) return false;
+  const cid = normalizarCustomerId(customerId);
+  if (!/^\d{10}$/.test(cid)) return false;
+  return lerAllowlistExecucaoRealPiloto(allowlistBruta).has(cid);
+}
+
 export interface ConfigEscopoPiloto {
   allowedCustomerIds?: Set<string>;
   allowedOrgIds?: Set<string>;
+  liveExecutionEnabled?: string;
+  liveExecutionCustomerIds?: Set<string>;
 }
 
 export interface DepsTransporteGoogleAds {
@@ -84,6 +112,7 @@ export interface DepsTransporteGoogleAds {
 
 export interface ContaAutorizadaPiloto extends ContaDeRelatorio {
   permitida_no_piloto: boolean;
+  live_execution_enabled: boolean;
 }
 
 export async function listarContasAutorizadasPiloto(
@@ -119,9 +148,16 @@ export async function listarContasAutorizadasPiloto(
     return { ok: false, falha: "erro_consulta", detalhe: res.detalhe };
   }
 
+  const liveGlobal = execucaoRealPilotoHabilitada(escopoOverride?.liveExecutionEnabled);
+  const liveCustomers = escopoOverride?.liveExecutionCustomerIds ?? lerAllowlistExecucaoRealPiloto();
+
   const contas = res.contas
     .filter((c) => allowedCustomers.has(normalizarCustomerId(c.customerId)))
-    .map((c) => ({ ...c, permitida_no_piloto: true }));
+    .map((c) => ({
+      ...c,
+      permitida_no_piloto: true,
+      live_execution_enabled: liveGlobal && liveCustomers.has(normalizarCustomerId(c.customerId)),
+    }));
 
   return {
     ok: true,

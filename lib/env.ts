@@ -622,6 +622,7 @@ const schema = z.object({
   GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS: z.string().optional().default(""),
   GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS: z.string().optional().default(""),
   GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED: z.string().optional().default(""),
+  GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS: z.string().optional().default(""),
 
   // Nuvemshop — opcional (template genérico open-source). Só exigidas quando
   // NUVEMSHOP_ENABLED=true; o runtime já degrada via getConfig()==null.

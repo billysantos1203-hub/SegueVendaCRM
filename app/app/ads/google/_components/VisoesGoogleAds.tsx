@@ -3,8 +3,18 @@
 import { useState, type ReactNode } from "react";
 import { useT } from "@/hooks/i18n/useT";
 
-type Visao = "crm" | "midia";
-export function VisoesGoogleAds({ crm, midia, inicial = "crm" }: { crm: ReactNode; midia: ReactNode; inicial?: Visao }) {
+type Visao = "crm" | "midia" | "planos";
+export function VisoesGoogleAds({
+  crm,
+  midia,
+  planos,
+  inicial = "crm",
+}: {
+  crm: ReactNode;
+  midia: ReactNode;
+  planos?: ReactNode;
+  inicial?: Visao;
+}) {
   const t = useT();
   const [visao, setVisao] = useState<Visao>(inicial);
   const [midiaVisitada, setMidiaVisitada] = useState(inicial === "midia");
@@ -36,10 +46,16 @@ export function VisoesGoogleAds({ crm, midia, inicial = "crm" }: { crm: ReactNod
           >
             {t("Desempenho no Google")}
           </button>
+          {planos && (
+            <button type="button" aria-pressed={visao === "planos"} onClick={() => setVisao("planos")}>
+              {t("Planos do piloto")}
+            </button>
+          )}
         </nav>
       </header>
       <div hidden={visao !== "crm"}>{crm}</div>
       <div hidden={visao !== "midia"}>{midiaVisitada && midia}</div>
+      {planos && <div hidden={visao !== "planos"}>{planos}</div>}
     </section>
   );
 }

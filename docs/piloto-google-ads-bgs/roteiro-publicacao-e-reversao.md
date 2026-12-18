@@ -31,9 +31,11 @@ SELECT to_regclass('public.google_ads_change_plans');
 Adicionar (mantendo todas as credenciais OAuth e Developer Token existentes na VPS):
 ```env
 GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS=7d136748-b13c-480e-86f3-6036e9855521
-GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS=3842554719
+GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS=3842554719,5348458921,6815667519,6016264388
 GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=false
+GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS=6016264388
 ```
+*(Para liberar escrita real apenas no Ronaldo Machado mantendo Cleber, VMBC e Tomaz somente em leitura/`dry_run`, definir `GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true` mantendo `GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS=6016264388` e aprovar cada plano em `https://crm.seguevenda.app.br/app/ads/google?aba=planos`.)*
 
 ### Passo 4 — Publicar e subir a imagem da branch `feat/google-ads-pilot-bgs`
 1. Integrar/publicar a branch `feat/google-ads-pilot-bgs` no fluxo de build do fork (`SegueVendaCRM`) e aguardar a imagem Linux/AMD64 (ou build controlado via `update.sh`).
@@ -74,6 +76,7 @@ Se quiser desativar imediatamente qualquer acesso do piloto pelo `.env` e recria
 GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS=
 GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS=
 GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=false
+GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS=
 ```
 Com essas variáveis vazias, o piloto entra em modo fail-closed (`403`) em todas as rotas/tools do Google Ads.
 

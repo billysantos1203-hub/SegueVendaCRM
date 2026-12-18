@@ -19,6 +19,7 @@ import { enviarComChave } from "@/lib/mcp/idempotencia-da-ferramenta";
 
 import {
   execucaoRealPilotoHabilitada,
+  execucaoRealPilotoHabilitadaParaConta,
   executarGaqlStream,
   executarMutateGoogleAds,
   resolverConexaoAutorizadaPiloto,
@@ -94,6 +95,7 @@ export interface DepsExecutarPlano {
   requestId?: string | null;
   escopoOverride?: ConfigEscopoPiloto;
   liveExecutionEnabledOverride?: string;
+  liveExecutionCustomersOverride?: string;
   transporte?: DepsTransporteGoogleAds;
   agora?: Date;
 }
@@ -399,7 +401,7 @@ export async function executarPlanoGoogleAds(
   }
   const input = parsed.data;
   const agora = deps.agora ?? new Date();
-  const liveEnabled = execucaoRealPilotoHabilitada(deps.liveExecutionEnabledOverride);
+  const liveGlobalEnabled = execucaoRealPilotoHabilitada(deps.liveExecutionEnabledOverride);
 
   const { data: planData, error: readError } = await deps.admin
     .from("google_ads_change_plans")
@@ -418,6 +420,11 @@ export async function executarPlanoGoogleAds(
   }
 
   const plan = planData as unknown as StoredPlanRow;
+  const liveEnabled = execucaoRealPilotoHabilitadaParaConta(
+    plan.customer_id,
+    deps.liveExecutionEnabledOverride,
+    deps.liveExecutionCustomersOverride,
+  );
 
   if (plan.plan_hash !== input.plan_hash) {
     return {
@@ -497,13 +504,15 @@ export async function executarPlanoGoogleAds(
     };
   }
 
-  // Bloqueio explícito quando execução real está desligada na integração/servidor.
+  // Bloqueio explícito quando execução real está desligada globalmente ou para esta conta.
   if (!liveEnabled) {
+    const detalhe = !liveGlobalEnabled
+      ? "Execução real bloqueada neste piloto (GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED != true). Use dry_run=true para validar sem gravar mudanças na conta."
+      : `Execução real bloqueada para a conta ${plan.customer_id} (não incluída em GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS). Use dry_run=true ou adicione a conta na allowlist de escrita real.`;
     return {
       ok: false,
       erro: "live_execution_blocked",
-      detalhe:
-        "Execução real bloqueada neste piloto (GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED != true). Use dry_run=true para validar sem gravar mudanças na conta.",
+      detalhe,
       status_http: 403,
     };
   }

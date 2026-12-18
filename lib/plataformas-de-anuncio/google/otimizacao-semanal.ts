@@ -235,6 +235,7 @@ export async function gerarPropostaSemanalGoogleAds(
     allowlistOverride?: never;
     escopoOverride?: ConfigEscopoPiloto;
     liveExecutionEnabledOverride?: string;
+    liveExecutionCustomersOverride?: string;
     transporte?: DepsTransporteGoogleAds;
     stagePlan?: boolean;
     agora?: Date;
@@ -343,6 +344,7 @@ export async function gerarPropostaSemanalGoogleAds(
           requestId: deps.requestId,
           escopoOverride: deps.escopoOverride,
           liveExecutionEnabledOverride: deps.liveExecutionEnabledOverride,
+          liveExecutionCustomersOverride: deps.liveExecutionCustomersOverride,
           transporte: deps.transporte,
           agora: deps.agora,
         },

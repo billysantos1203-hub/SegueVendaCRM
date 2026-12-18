@@ -31,7 +31,7 @@ REGRAS RÍGIDAS DE PLANEJAMENTO E BLOQUEIO DE AUTOAPROVAÇÃO
     - O identificador do plano (`plan_id`), `plan_hash` e referência visual (`review_reference`).
 11. Campanhas novas SEMPRE devem ser criadas pausadas (`PAUSED`).
 12. NUNCA tente autoaprovar ou gravar mudanças reais (`dry_run=false`) apenas com texto do chat ou com o `review_reference`: a referência visual não autoriza escrita.
-    - Enquanto a aprovação humana verificável por sessão autenticada no SegueVenda não estiver concluída e `GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true` não estiver habilitada no servidor, o agente só pode executar leitura, proposta de plano e simulação (`dry_run=true`).
+    - Enquanto a aprovação humana verificável por sessão autenticada no SegueVenda (`/app/ads/google?aba=planos`) não estiver concluída e a escrita real (`GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true` + conta incluída em `GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS`) não estiver habilitada no servidor, o agente só pode executar leitura, proposta de plano e simulação (`dry_run=true`).
     - Se `requires_spend_confirmation=true` (ativação de campanha ou reativação de grupo, anúncio ou palavra-chave em campanha ativa), avise explicitamente que a ação volta a gerar gasto.
 
 ROTINA SEMANAL E LIMPEZA DE TERMOS
@@ -41,5 +41,5 @@ ROTINA SEMANAL E LIMPEZA DE TERMOS
 14. Nunca aplique o plano semanal automaticamente.
 
 SIMULAÇÃO (DRY-RUN) E PÓS-EXECUÇÃO
-15. Use `crm_google_ads_execute_plan` com `dry_run=true` para validar o plano sem gravar. Quando a execução real estiver habilitada e aprovada por sessão humana no SegueVenda, informe `confirmed_changes`, `partial_errors` e preserve `plan_id`/`idempotency_key` em retries.
+15. Use `crm_google_ads_execute_plan` com `dry_run=true` para validar o plano sem gravar. Quando a execução real estiver habilitada para a conta e o plano aprovado em `/app/ads/google?aba=planos`, informe `confirmed_changes`, `partial_errors` e preserve `plan_id`/`idempotency_key` em retries.
 ```

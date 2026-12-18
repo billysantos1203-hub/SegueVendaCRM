@@ -20,7 +20,7 @@ import { audit } from "@/lib/audit";
 
 import type { ConexaoGoogleParaApi } from "./api-google-ads";
 import {
-  execucaoRealPilotoHabilitada,
+  execucaoRealPilotoHabilitadaParaConta,
   executarMutateGoogleAds,
   normalizarCustomerId,
   resolverConexaoAutorizadaPiloto,
@@ -900,6 +900,7 @@ export interface DepsProporPlano {
   requestId?: string | null;
   escopoOverride?: ConfigEscopoPiloto;
   liveExecutionEnabledOverride?: string;
+  liveExecutionCustomersOverride?: string;
   transporte?: DepsTransporteGoogleAds;
   agora?: Date;
 }
@@ -1291,7 +1292,11 @@ export async function proporPlanoGoogleAds(
     },
   });
 
-  const liveEnabled = execucaoRealPilotoHabilitada(deps.liveExecutionEnabledOverride);
+  const liveEnabled = execucaoRealPilotoHabilitadaParaConta(
+    conta.customer_id,
+    deps.liveExecutionEnabledOverride,
+    deps.liveExecutionCustomersOverride,
+  );
   const spendNotice = avaliacaoGasto.requires_spend_confirmation
     ? ` ⚠️ Inclui reativação/ativação capaz de gerar gasto (${avaliacaoGasto.spend_reasons.join(" | ")}) — exigirá confirmação explícita de gasto.`
     : "";
@@ -1324,7 +1329,7 @@ export async function proporPlanoGoogleAds(
       approval_prompt:
         `Prévia ${review_reference} salva sem gravar nada na conta (${googleValidation.ok ? "validateOnly OK" : "alerta na validação"}). ` +
         `O agente NÃO pode autoaprovar este plano: para testar validação sem gravar, execute com dry_run=true. ` +
-        `A gravação real na conta exige aprovação humana verificável por sessão autenticada no SegueVenda vinculada ao hash ${plan_hash} e GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true no servidor.${spendNotice}`,
+        `A gravação real na conta exige aprovação humana verificável no SegueVenda (/app/ads/google?aba=planos) vinculada ao hash ${plan_hash}, GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true e ${conta.customer_id} incluído em GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS.${spendNotice}`,
     },
   };
 }

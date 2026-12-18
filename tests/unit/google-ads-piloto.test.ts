@@ -18,7 +18,9 @@ import {
 } from "@/lib/plataformas-de-anuncio/google/otimizacao-semanal";
 import {
   execucaoRealPilotoHabilitada,
+  execucaoRealPilotoHabilitadaParaConta,
   lerAllowlistClientesPiloto,
+  lerAllowlistExecucaoRealPiloto,
   lerAllowlistOrgsPiloto,
   listarContasAutorizadasPiloto,
   PILOT_DEFAULT_CUSTOMER_ID_CLEBER,
@@ -824,7 +826,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
     expect(bloqueadoFlag.ok).toBe(false);
     if (!bloqueadoFlag.ok) expect(bloqueadoFlag.erro).toBe("live_execution_blocked");
 
-    // 3) Mesmo com flag ligada, execução real falha sem aprovação humana verificável
+      // 3) Mesmo com flag ligada, execução real falha sem aprovação humana verificável
     const semAprovacaoHumana = await executarPlanoGoogleAds(
       {
         admin,
@@ -832,6 +834,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
         actor: { type: "api_token", id: "tok-gpt" },
         escopoOverride: ESCOPO_BGS_CLEBER,
         liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: CLEBER_CID,
         transporte,
       },
       {
@@ -892,6 +895,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
         actor: { type: "api_token", id: "tok-gpt" },
         escopoOverride: ESCOPO_BGS_CLEBER,
         liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: CLEBER_CID,
         transporte,
       },
       {
@@ -915,6 +919,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
         actor: { type: "api_token", id: "tok-gpt" },
         escopoOverride: ESCOPO_BGS_CLEBER,
         liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: CLEBER_CID,
         transporte,
       },
       {
@@ -1023,14 +1028,14 @@ describe("Piloto Google Ads (carteira BGS)", () => {
       expect(aprovComConfirm.ok).toBe(true);
 
       const execSemConfirm = await executarPlanoGoogleAds(
-        { admin, organizationId: ORG_BGS, actor: { type: "api_token", id: "tok" }, escopoOverride: ESCOPO_BGS_CLEBER, liveExecutionEnabledOverride: "true", transporte },
+        { admin, organizationId: ORG_BGS, actor: { type: "api_token", id: "tok-gpt" }, escopoOverride: ESCOPO_BGS_CLEBER, liveExecutionEnabledOverride: "true", liveExecutionCustomersOverride: CLEBER_CID, transporte },
         { plan_id: prop.dados.plan_id, plan_hash: prop.dados.plan_hash, dry_run: false, confirm_spend_reactivation: false },
       );
       expect(execSemConfirm.ok).toBe(false);
       if (!execSemConfirm.ok) expect(execSemConfirm.erro).toBe("spend_confirmation_required");
 
       const execComConfirm = await executarPlanoGoogleAds(
-        { admin, organizationId: ORG_BGS, actor: { type: "api_token", id: "tok" }, escopoOverride: ESCOPO_BGS_CLEBER, liveExecutionEnabledOverride: "true", transporte },
+        { admin, organizationId: ORG_BGS, actor: { type: "api_token", id: "tok-gpt" }, escopoOverride: ESCOPO_BGS_CLEBER, liveExecutionEnabledOverride: "true", liveExecutionCustomersOverride: CLEBER_CID, transporte },
         { plan_id: prop.dados.plan_id, plan_hash: prop.dados.plan_hash, dry_run: false, confirm_spend_reactivation: true },
       );
       expect(execComConfirm.ok).toBe(true);
@@ -1079,7 +1084,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
     );
 
     const exec = await executarPlanoGoogleAds(
-      { admin, organizationId: ORG_BGS, actor: { type: "user", id: USER_HUMANO }, escopoOverride: ESCOPO_BGS_CLEBER, liveExecutionEnabledOverride: "true", transporte },
+      { admin, organizationId: ORG_BGS, actor: { type: "user", id: USER_HUMANO }, escopoOverride: ESCOPO_BGS_CLEBER, liveExecutionEnabledOverride: "true", liveExecutionCustomersOverride: CLEBER_CID, transporte },
       {
         plan_id: prop.dados.plan_id,
         plan_hash: prop.dados.plan_hash,
@@ -1241,5 +1246,99 @@ describe("Piloto Google Ads (carteira BGS)", () => {
     expect(compiled.mutateOperations[1]?.campaignOperation).toMatchObject({
       updateMask: "maximizeConversions.targetCpaMicros",
     });
+  });
+
+  it("10. controla escrita real por conta (GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS) mantendo leitura/dry-run nas demais", async () => {
+    const RONALDO_CID = "6016264388";
+    expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "true", "")).toBe(false);
+    expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "true", RONALDO_CID)).toBe(true);
+    expect(execucaoRealPilotoHabilitadaParaConta(CLEBER_CID, "true", RONALDO_CID)).toBe(false);
+    expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "false", RONALDO_CID)).toBe(false);
+
+    const { admin } = criarSupabaseDub();
+    const { fetchImpl } = criarFetchCleberMock();
+    const transporte = { fetchImpl, appConfig: TRANSPORTE_CONFIG, accessToken: "at-test" };
+
+    const escopoDuasContas = {
+      allowedOrgIds: lerAllowlistOrgsPiloto(ORG_BGS),
+      allowedCustomerIds: lerAllowlistClientesPiloto(`${CLEBER_CID},${VMBC_CID}`),
+      liveExecutionEnabled: "true",
+      liveExecutionCustomerIds: lerAllowlistExecucaoRealPiloto(VMBC_CID),
+    };
+
+    const lista = await listarContasAutorizadasPiloto(admin, ORG_BGS, escopoDuasContas);
+    expect(lista.ok).toBe(true);
+    if (!lista.ok) return;
+    const porId = new Map(lista.contas.map((c) => [c.customerId, c.live_execution_enabled]));
+    expect(porId.get(CLEBER_CID)).toBe(false);
+    expect(porId.get(VMBC_CID)).toBe(true);
+
+    // Plano para Cleber permanece bloqueado para escrita real mesmo com flag global ligada e plano aprovado por humano
+    const planoCleber = await proporPlanoGoogleAds(
+      {
+        admin,
+        organizationId: ORG_BGS,
+        actor: { type: "api_token", id: "tok-gpt" },
+        escopoOverride: escopoDuasContas,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: VMBC_CID,
+        transporte,
+      },
+      {
+        customer_id: CLEBER_CID,
+        kind: "negatives",
+        reason: "Teste negativa em conta somente leitura",
+        operations: [
+          {
+            type: "add_negative_keywords",
+            level: "campaign",
+            campaign_id: "23828877112",
+            negatives: [{ text: "jurisbrasil", match_type: "PHRASE" }],
+          },
+        ],
+      },
+    );
+    expect(planoCleber.ok).toBe(true);
+    if (!planoCleber.ok) return;
+    expect(planoCleber.dados.live_execution_enabled).toBe(false);
+    expect(planoCleber.dados.execution_mode_available).toBe("dry_run_only");
+
+    await aprovarPlanoGoogleAdsPorHumano(
+      { admin, organizationId: ORG_BGS, via: "session", actorUserId: USER_HUMANO, escopoOverride: escopoDuasContas },
+      { plan_id: planoCleber.dados.plan_id, plan_hash: planoCleber.dados.plan_hash },
+    );
+
+    const dryCleber = await executarPlanoGoogleAds(
+      {
+        admin,
+        organizationId: ORG_BGS,
+        actor: { type: "api_token", id: "tok-gpt" },
+        escopoOverride: escopoDuasContas,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: VMBC_CID,
+        transporte,
+      },
+      { plan_id: planoCleber.dados.plan_id, plan_hash: planoCleber.dados.plan_hash, dry_run: true },
+    );
+    expect(dryCleber.ok).toBe(true);
+    if (dryCleber.ok) expect(dryCleber.dados.status).toBe("dry_run_ok");
+
+    const liveCleberBloqueado = await executarPlanoGoogleAds(
+      {
+        admin,
+        organizationId: ORG_BGS,
+        actor: { type: "api_token", id: "tok-gpt" },
+        escopoOverride: escopoDuasContas,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: VMBC_CID,
+        transporte,
+      },
+      { plan_id: planoCleber.dados.plan_id, plan_hash: planoCleber.dados.plan_hash, dry_run: false },
+    );
+    expect(liveCleberBloqueado.ok).toBe(false);
+    if (!liveCleberBloqueado.ok) {
+      expect(liveCleberBloqueado.erro).toBe("live_execution_blocked");
+      expect(liveCleberBloqueado.detalhe).toContain("GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS");
+    }
   });
 });

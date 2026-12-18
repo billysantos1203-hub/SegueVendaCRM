@@ -9,8 +9,10 @@ import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { lerCampanhas, lerConexaoGoogleParaApi } from "@/lib/plataformas-de-anuncio/google/api-google-ads";
 import { googleAdsEstaConfigurado } from "@/lib/plataformas-de-anuncio/google/config";
 import { lerContaDeRelatorio, listarContasDeRelatorio } from "@/lib/plataformas-de-anuncio/google/contas-de-relatorio";
+import { execucaoRealPilotoHabilitadaParaConta } from "@/lib/plataformas-de-anuncio/google/piloto-escopo";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ResumoMidiaGoogle } from "./_components/MidiaGoogleAds";
+import type { ItemPreviaPlanoResumo, PlanoPilotoGoogleResumo } from "./_components/PlanosPilotoGoogleAds";
 
 const customerIdValido = z.string().regex(/^\d{10}$/);
 
@@ -66,4 +68,62 @@ export async function carregarMidiaGoogle(periodo: { de: string; ate: string }, 
   const resposta = await lerCampanhas(conexao.dados, janela.data);
   if (!resposta.ok) return { ok: false, detalhe: resposta.detalhe, abrirConfiguracoes: resposta.falha === "reconectar" || resposta.falha === "sem_permissao" ? podeConfigurar : undefined };
   return { ok: true, contaId: conexao.dados.customerId, campanhas: resposta.dados };
+}
+
+export async function listarPlanosPilotoGoogle(): Promise<
+  { ok: true; planos: PlanoPilotoGoogleResumo[] } | { ok: false; detalhe: string }
+> {
+  const acesso = await requireRole("manager", { allowPlatformAdmin: true });
+  if (!acesso.ok) {
+    return { ok: false, detalhe: "Entre com uma conta com permissão para ver os planos do piloto Google Ads." };
+  }
+
+  const { data, error } = await createAdminClient()
+    .from("google_ads_change_plans")
+    .select(
+      "id, customer_id, login_customer_id, plan_hash, review_reference, status, requires_campaign_activation, requires_spend_confirmation, summary, plan_payload, human_approved_by_user_id, human_approved_at, expires_at, created_at",
+    )
+    .eq("organization_id", acesso.org.orgId)
+    .order("created_at", { ascending: false })
+    .limit(25);
+
+  if (error) {
+    return { ok: false, detalhe: "Não foi possível carregar os planos do piloto Google Ads." };
+  }
+
+  const planos: PlanoPilotoGoogleResumo[] = (data ?? []).map((row) => {
+    const payload = (row.plan_payload ?? {}) as {
+      reason?: string;
+      items_preview?: ItemPreviaPlanoResumo[];
+      spend_confirmation_reasons?: string[];
+      google_validation?: { ok?: boolean };
+    };
+    return {
+      id: String(row.id),
+      customer_id: String(row.customer_id),
+      login_customer_id: row.login_customer_id ? String(row.login_customer_id) : null,
+      plan_hash: String(row.plan_hash),
+      review_reference: String(row.review_reference),
+      status: row.status as PlanoPilotoGoogleResumo["status"],
+      requires_campaign_activation: Boolean(row.requires_campaign_activation),
+      requires_spend_confirmation: Boolean(row.requires_spend_confirmation),
+      spend_confirmation_reasons: Array.isArray(payload.spend_confirmation_reasons)
+        ? payload.spend_confirmation_reasons
+        : [],
+      live_execution_enabled: execucaoRealPilotoHabilitadaParaConta(String(row.customer_id)),
+      summary: String(row.summary ?? ""),
+      reason: typeof payload.reason === "string" ? payload.reason : "",
+      validate_only_ok:
+        typeof payload.google_validation?.ok === "boolean" ? payload.google_validation.ok : null,
+      items_preview: Array.isArray(payload.items_preview) ? payload.items_preview : [],
+      human_approved_by_user_id: row.human_approved_by_user_id
+        ? String(row.human_approved_by_user_id)
+        : null,
+      human_approved_at: row.human_approved_at ? String(row.human_approved_at) : null,
+      expires_at: String(row.expires_at),
+      created_at: String(row.created_at),
+    };
+  });
+
+  return { ok: true, planos };
 }

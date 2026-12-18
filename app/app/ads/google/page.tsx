@@ -9,9 +9,10 @@ import type { LinhaPainelGoogle } from "@/lib/plataformas-de-anuncio/google/pain
 import { dataIsoNoFuso, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { createClient } from "@/lib/supabase/server";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
-import { carregarMidiaGoogle, listarContasMidiaGoogle, removerContaMidiaGoogle } from "./actions";
+import { carregarMidiaGoogle, listarContasMidiaGoogle, listarPlanosPilotoGoogle, removerContaMidiaGoogle } from "./actions";
 import { MidiaGoogleAds } from "./_components/MidiaGoogleAds";
 import { PainelGoogleAds } from "./_components/PainelGoogleAds";
+import { PlanosPilotoGoogleAds } from "./_components/PlanosPilotoGoogleAds";
 import { VisoesGoogleAds } from "./_components/VisoesGoogleAds";
 
 export const metadata = { title: "Google Ads" };
@@ -54,11 +55,17 @@ export default async function GoogleAdsPage({ searchParams }: {
   const atribuicao = linhas ? { linhas, fuso } : undefined;
   const crm = linhas ? <PainelGoogleAds linhas={linhas} hoje={hoje} />
     : <p role="alert">{t("Não foi possível carregar os negócios do CRM. Atualize a página para tentar novamente.")}</p>;
-  const lista = await listarContasMidiaGoogle().catch(() => ({
-    ok: false as const, detalhe: "Não foi possível carregar as contas de relatório.",
-  }));
+  const [lista, planosRes] = await Promise.all([
+    listarContasMidiaGoogle().catch(() => ({
+      ok: false as const, detalhe: "Não foi possível carregar as contas de relatório.",
+    })),
+    listarPlanosPilotoGoogle().catch(() => ({
+      ok: false as const, detalhe: "Não foi possível carregar os planos do piloto Google Ads.",
+    })),
+  ]);
   const params = await searchParams;
   const midiaAberta = params.aba === "midia";
+  const planosAberta = params.aba === "planos";
   const contaDoRetorno = midiaAberta && lista.ok ? lista.contas.find((c) => c.customerId === params.conta) : undefined;
   const erro = midiaAberta && typeof params.erro === "string" && (
     Object.hasOwn(errosDoGoogle, params.erro)
@@ -73,5 +80,12 @@ export default async function GoogleAdsPage({ searchParams }: {
       carregar={carregarMidiaGoogle} podeGerenciar={podeAdministrarEmpresa(user, org)} remover={removerContaMidiaGoogle} />
       : <p role="alert">{t(lista.detalhe)}</p>}
   </>;
-  return <VisoesGoogleAds crm={crm} midia={midia} inicial={midiaAberta ? "midia" : "crm"} />;
+  const planos = (
+    <PlanosPilotoGoogleAds
+      planosIniciais={planosRes.ok ? planosRes.planos : []}
+      erroInicial={planosRes.ok ? undefined : planosRes.detalhe}
+    />
+  );
+  const inicial = planosAberta ? "planos" : midiaAberta ? "midia" : "crm";
+  return <VisoesGoogleAds crm={crm} midia={midia} planos={planos} inicial={inicial} />;
 }
