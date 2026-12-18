@@ -144,7 +144,7 @@ export async function listarContasAutorizadasPiloto(
 
   const { data, error } = await admin
     .from("google_ads_reporting_accounts")
-    .select("customer_id, label, login_customer_id, agent_access_enabled, agent_admitted_at")
+    .select("customer_id, label, login_customer_id, source_mcc_customer_id, agent_access_enabled, agent_admitted_at")
     .eq("organization_id", orgId)
     .eq("agent_access_enabled", true)
     .not("refresh_token_encrypted", "is", null)
@@ -166,15 +166,40 @@ export async function listarContasAutorizadasPiloto(
     customer_id: string;
     label: string;
     login_customer_id: string | null;
+    source_mcc_customer_id?: string | null;
     agent_access_enabled: boolean;
     agent_admitted_at: string | null;
   }>;
+
+  // Defesa em profundidade: contas originadas de uma MCC só continuam visíveis enquanto
+  // aquela MCC seguir conectada nesta organização (conexões individuais têm source_mcc_customer_id nulo).
+  const precisaChecarMcc = linhas.some((row) => Boolean(row.source_mcc_customer_id));
+  const mccsAtivas = new Set<string>();
+  if (precisaChecarMcc) {
+    const { data: mccRows, error: mccErr } = await admin
+      .from("google_ads_mcc_connections")
+      .select("mcc_customer_id")
+      .eq("organization_id", orgId);
+    if (mccErr) {
+      return {
+        ok: false,
+        falha: "erro_consulta",
+        detalhe: "Não foi possível validar o status das MCCs conectadas nesta organização.",
+      };
+    }
+    for (const m of (mccRows ?? []) as Array<{ mcc_customer_id: string }>) {
+      mccsAtivas.add(normalizarCustomerId(m.mcc_customer_id));
+    }
+  }
 
   const contas: ContaAutorizadaPiloto[] = linhas
     .filter((row) => {
       const cid = normalizarCustomerId(row.customer_id);
       if (!/^\d{10}$/.test(cid)) return false;
       if (allowedCustomers.size > 0 && !allowedCustomers.has(cid)) return false;
+      if (row.source_mcc_customer_id && !mccsAtivas.has(normalizarCustomerId(row.source_mcc_customer_id))) {
+        return false;
+      }
       return true;
     })
     .map((row) => {
@@ -234,7 +259,7 @@ export async function resolverConexaoAutorizadaPiloto(
 
   const { data, error } = await admin
     .from("google_ads_reporting_accounts")
-    .select("customer_id, login_customer_id, label, agent_access_enabled, refresh_token_encrypted")
+    .select("customer_id, login_customer_id, source_mcc_customer_id, label, agent_access_enabled, refresh_token_encrypted")
     .eq("organization_id", orgId)
     .eq("customer_id", customerId)
     .maybeSingle();
@@ -257,6 +282,24 @@ export async function resolverConexaoAutorizadaPiloto(
       falha: "sem_permissao",
       detalhe: `A conta ${customerId} está conectada para relatórios, mas ainda não foi admitida para o agente nesta organização. Confirme a admissão em /app/ads/google?aba=planos.`,
     };
+  }
+
+  // Defesa em profundidade: se a conta veio de uma MCC, bloqueia imediatamente caso a MCC tenha sido desconectada.
+  const sourceMcc = data.source_mcc_customer_id ? normalizarCustomerId(String(data.source_mcc_customer_id)) : "";
+  if (sourceMcc) {
+    const { data: mccAtiva, error: mccErr } = await admin
+      .from("google_ads_mcc_connections")
+      .select("mcc_customer_id")
+      .eq("organization_id", orgId)
+      .eq("mcc_customer_id", sourceMcc)
+      .maybeSingle();
+    if (mccErr || !mccAtiva) {
+      return {
+        ok: false,
+        falha: "sem_permissao",
+        detalhe: `A MCC ${sourceMcc} que autorizou esta conta foi desconectada nesta organização. Reconecte a MCC ou faça uma conexão individual em /app/ads/google.`,
+      };
+    }
   }
 
   if (!data.refresh_token_encrypted) {

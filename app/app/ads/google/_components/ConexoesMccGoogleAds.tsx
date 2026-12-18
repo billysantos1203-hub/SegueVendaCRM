@@ -42,7 +42,9 @@ export type AdmitirContasMccLote = (
   | { ok: false; detalhe: string }
 >;
 
-export type RemoverMcc = (mccCustomerId: string) => Promise<{ ok: true } | { ok: false; detalhe: string }>;
+export type RemoverMcc = (
+  mccCustomerId: string,
+) => Promise<{ ok: true; revokedCount: number } | { ok: false; detalhe: string }>;
 
 const campo = "min-h-9 rounded-md border border-border-strong bg-surface px-3 text-sm text-text";
 const botao =
@@ -172,7 +174,11 @@ export function ConexoesMccGoogleAds({
           setSelecionadas({});
         }
         setMccRemovendo(null);
-        setFeedback({ tipo: "ok", texto: t("Conexão da MCC removida. Contas já admitidas permanecem inalteradas até revogação.") });
+        setFeedback({
+          tipo: "ok",
+          texto: `${t("Conexão da MCC removida.")} ${res.revokedCount} ${res.revokedCount === 1 ? t("conta admitida por ela perdeu acesso ao Jalin") : t("contas admitidas por ela perderam acesso ao Jalin")}. ${t("Conexões individuais permanecem preservadas.")}`,
+        });
+        router.refresh();
       } catch {
         setFeedback({ tipo: "erro", texto: t("Não foi possível remover a conexão da MCC.") });
       }
@@ -331,7 +337,7 @@ export function ConexoesMccGoogleAds({
       {mccRemovendo && (
         <div className="rounded-lg border border-border bg-surface p-4">
           <p className="mb-3 text-sm">
-            {t("Remover a autorização da MCC {mcc}?").replace(
+            {t("Remover a autorização da MCC {mcc}? As contas admitidas por esta MCC perderão acesso ao Jalin imediatamente. Conexões individuais serão preservadas.").replace(
               "{mcc}",
               `${mccRemovendo.label} (${formatarCustomerId(mccRemovendo.mccCustomerId)})`,
             )}

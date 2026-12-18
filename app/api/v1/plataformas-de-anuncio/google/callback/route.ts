@@ -212,6 +212,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       login_customer_id: conta.loginCustomerId,
       label: conta.label,
       refresh_token_encrypted: cifrado,
+      source_mcc_customer_id: null,
     }, { onConflict: "organization_id,customer_id" });
     if (error) return await responderErro("erro_ao_gravar");
     await audit({

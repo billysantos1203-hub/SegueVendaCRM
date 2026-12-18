@@ -12,6 +12,7 @@ import { lerContaDeRelatorio, listarContasDeRelatorio } from "@/lib/plataformas-
 import {
   admitirContasSelecionadasDaMcc,
   consultarClientesDaMccDaOrganizacao,
+  desconectarMccDaOrganizacao,
   listarMccsConectadasDaOrganizacao,
 } from "@/lib/plataformas-de-anuncio/google/mcc-google-ads";
 import { execucaoRealPilotoHabilitadaParaConta } from "@/lib/plataformas-de-anuncio/google/piloto-escopo";
@@ -150,37 +151,24 @@ export async function admitirContasMccEmLote(
 
 export async function removerMccGoogleAds(
   mccCustomerId: string,
-): Promise<{ ok: true } | { ok: false; detalhe: string }> {
+): Promise<{ ok: true; revokedCount: number } | { ok: false; detalhe: string }> {
   const acesso = await requireRole("admin", { allowPlatformAdmin: true });
   if (!acesso.ok || !podeAdministrarEmpresa(acesso.user, acesso.org)) {
     return { ok: false, detalhe: "Apenas administradores podem remover uma conexão MCC." };
   }
   const restricao = supportWriteError(acesso.user.support);
   if (restricao) return { ok: false, detalhe: restricao };
-  const mccLimpo = mccCustomerId.replace(/\D/g, "");
-  if (!customerIdValido.safeParse(mccLimpo).success) {
-    return { ok: false, detalhe: "ID da MCC inválido." };
-  }
-  const { data, error } = await createAdminClient()
-    .from("google_ads_mcc_connections")
-    .delete()
-    .eq("organization_id", acesso.org.orgId)
-    .eq("mcc_customer_id", mccLimpo)
-    .select("mcc_customer_id")
-    .maybeSingle();
-  if (error || !data) {
-    return { ok: false, detalhe: "Não foi possível remover a conexão MCC." };
-  }
-  await audit({
-    action: "google_ads.mcc_disconnected",
-    actorUserId: acesso.user.id,
-    organizationId: acesso.org.orgId,
-    resourceType: "google_ads_mcc_connections",
-    resourceId: null,
-    metadata: { platform: "google_ads", mcc_customer_id: mccLimpo },
-  });
+  const res = await desconectarMccDaOrganizacao(
+    {
+      admin: createAdminClient(),
+      organizationId: acesso.org.orgId,
+      actorUserId: acesso.user.id,
+    },
+    mccCustomerId,
+  );
+  if (!res.ok) return { ok: false, detalhe: res.detalhe };
   revalidatePath("/app/ads/google");
-  return { ok: true };
+  return { ok: true, revokedCount: res.revokedCustomerIds.length };
 }
 
 export async function listarContasAdmissaoGoogle(): Promise<

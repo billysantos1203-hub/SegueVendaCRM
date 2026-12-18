@@ -13,6 +13,7 @@ import { emitirEstado, verificarEstado } from "@/lib/plataformas-de-anuncio/goog
 import {
   admitirContasSelecionadasDaMcc,
   consultarClientesDaMccDaOrganizacao,
+  desconectarMccDaOrganizacao,
 } from "@/lib/plataformas-de-anuncio/google/mcc-google-ads";
 import {
   lerAllowlistClientesPiloto,
@@ -38,6 +39,9 @@ const MCC_ABRANGE = "1017712100";
 const CID_A = "1112223334";
 const CID_B = "2223334445";
 const CID_C_NAO_SELECIONADA = "3334445556";
+const CID_INDIVIDUAL_ABRANGE = "5556667778";
+const CID_BGS_INDIVIDUAL = "3842554719";
+const BGS_MCC = "8824067650";
 const CID_FORA_DA_MCC = "9998887776";
 
 const TRANSPORTE_CONFIG = {
@@ -63,6 +67,7 @@ interface ReportingRow {
   login_customer_id: string | null;
   label: string;
   refresh_token_encrypted: string;
+  source_mcc_customer_id: string | null;
   agent_access_enabled: boolean;
   agent_admitted_by_user_id: string | null;
   agent_admitted_at: string | null;
@@ -87,9 +92,21 @@ function criarSupabaseMccDub() {
       login_customer_id: MCC_ABRANGE,
       label: "Cliente A Preexistente",
       refresh_token_encrypted: "enc:rt_mcc_abrange_secreto",
+      source_mcc_customer_id: null,
       agent_access_enabled: false,
       agent_admitted_by_user_id: null,
       agent_admitted_at: null,
+    },
+    {
+      organization_id: ORG_BGS,
+      customer_id: CID_BGS_INDIVIDUAL,
+      login_customer_id: BGS_MCC,
+      label: "Cleber Naylor",
+      refresh_token_encrypted: "enc:rt_bgs_cleber_secreto",
+      source_mcc_customer_id: null,
+      agent_access_enabled: true,
+      agent_admitted_by_user_id: USER_ADMIN,
+      agent_admitted_at: "2026-12-18T12:00:00.000Z",
     },
   ];
   const plans = new Map<string, Record<string, unknown>>();
@@ -101,6 +118,40 @@ function criarSupabaseMccDub() {
     let exigirRtNaoNulo = false;
     let pendingInsert: Record<string, unknown> | null = null;
     let pendingUpdate: Record<string, unknown> | null = null;
+    let pendingDelete = false;
+
+    const executarDelete = () => {
+      if (table === "google_ads_mcc_connections") {
+        const removidos: MccRow[] = [];
+        for (let i = mccs.length - 1; i >= 0; i--) {
+          const m = mccs[i]!;
+          if (
+            (filtros.organization_id === undefined || m.organization_id === filtros.organization_id) &&
+            (filtros.mcc_customer_id === undefined || m.mcc_customer_id === filtros.mcc_customer_id)
+          ) {
+            removidos.push(m);
+            mccs.splice(i, 1);
+          }
+        }
+        return removidos;
+      }
+      if (table === "google_ads_reporting_accounts") {
+        const removidos: ReportingRow[] = [];
+        for (let i = reporting.length - 1; i >= 0; i--) {
+          const r = reporting[i]!;
+          if (
+            (filtros.organization_id === undefined || r.organization_id === filtros.organization_id) &&
+            (filtros.source_mcc_customer_id === undefined || r.source_mcc_customer_id === filtros.source_mcc_customer_id) &&
+            (filtros.customer_id === undefined || r.customer_id === filtros.customer_id)
+          ) {
+            removidos.push(r);
+            reporting.splice(i, 1);
+          }
+        }
+        return removidos;
+      }
+      return [];
+    };
 
     const builder: Record<string, unknown> = {
       select: () => builder,
@@ -113,6 +164,10 @@ function criarSupabaseMccDub() {
       order: () => builder,
       eq: (col: string, val: unknown) => {
         filtros[col] = val;
+        return builder;
+      },
+      delete: () => {
+        pendingDelete = true;
         return builder;
       },
       upsert: async (input: ReportingRow | ReportingRow[]) => {
@@ -153,6 +208,10 @@ function criarSupabaseMccDub() {
         return builder;
       },
       maybeSingle: async () => {
+        if (pendingDelete) {
+          const removidos = executarDelete();
+          return { data: removidos[0] ?? null, error: null };
+        }
         if (table === "google_ads_mcc_connections") {
           const row = mccs.find(
             (m) => m.organization_id === filtros.organization_id && m.mcc_customer_id === filtros.mcc_customer_id,
@@ -177,6 +236,9 @@ function criarSupabaseMccDub() {
         return { data: null, error: null };
       },
       then: (resolve: (v: unknown) => void) => {
+        if (pendingDelete) {
+          return resolve({ data: executarDelete(), error: null });
+        }
         if (pendingUpdate && table === "google_ads_change_plans") {
           const id = String(filtros.id ?? "");
           const cur = plans.get(id);
@@ -184,6 +246,12 @@ function criarSupabaseMccDub() {
             plans.set(id, { ...cur, ...pendingUpdate });
           }
           return resolve({ data: null, error: null });
+        }
+        if (table === "google_ads_mcc_connections") {
+          const rows = mccs.filter((m) =>
+            filtros.organization_id === undefined || m.organization_id === filtros.organization_id,
+          );
+          return resolve({ data: rows, error: null });
         }
         if (table === "google_ads_reporting_accounts") {
           const rows = reporting.filter((r) => {
@@ -508,7 +576,11 @@ describe("Conectar MCC e admissão em lote (Abrange / multi-org)", () => {
       expect(tentativaInvalida.erro).toBe("conta_fora_da_mcc");
       expect(tentativaInvalida.contas_recusadas).toEqual([CID_FORA_DA_MCC]);
     }
-    expect(db.reporting.some((r) => r.agent_access_enabled)).toBe(false);
+    expect(
+      db.reporting
+        .filter((r) => r.organization_id === ORG_ABRANGE)
+        .some((r) => r.agent_access_enabled),
+    ).toBe(false);
 
     // Seleção válida: apenas CID_A e CID_B; CID_C_NAO_SELECIONADA fica de fora
     const okLote = await admitirContasSelecionadasDaMcc(
@@ -643,5 +715,169 @@ describe("Conectar MCC e admissão em lote (Abrange / multi-org)", () => {
     // Todas as chamadas de mutate foram exclusivamente validateOnly=true
     expect(mutateCalls.length).toBeGreaterThanOrEqual(2);
     expect(mutateCalls.every((c) => c.validateOnly === true)).toBe(true);
+  });
+
+  it("6. ao desconectar a MCC da Abrange, revoga imediatamente contas admitidas por ela, bloqueia plano já aprovado e preserva conexões individuais (Abrange e BGS)", async () => {
+    const db = criarSupabaseMccDub();
+    const { fetchImpl } = criarFetchMccAbrangeMock();
+    const transporte = { fetchImpl, appConfig: TRANSPORTE_CONFIG, accessToken: "at-test" };
+    const semTeto = {
+      allowedOrgIds: lerAllowlistOrgsPiloto(""),
+      allowedCustomerIds: lerAllowlistClientesPiloto(""),
+      liveExecutionEnabled: "true",
+      liveExecutionCustomerIds: lerAllowlistExecucaoRealPiloto(""),
+    };
+
+    // Adiciona uma conta conectada individualmente na Abrange (independente da MCC)
+    db.reporting.push({
+      organization_id: ORG_ABRANGE,
+      customer_id: CID_INDIVIDUAL_ABRANGE,
+      login_customer_id: null,
+      label: "Abrange Individual",
+      refresh_token_encrypted: "enc:rt_abrange_ind",
+      source_mcc_customer_id: null,
+      agent_access_enabled: true,
+      agent_admitted_by_user_id: USER_ADMIN,
+      agent_admitted_at: "2026-12-18T12:00:00.000Z",
+    });
+
+    // Admite CID_A e CID_B pela MCC da Abrange
+    const lote = await admitirContasSelecionadasDaMcc(
+      { admin: db.admin, organizationId: ORG_ABRANGE, actorUserId: USER_ADMIN, transporte },
+      {
+        mccCustomerId: MCC_ABRANGE,
+        contas: [
+          { customerId: CID_A, label: "Abrange Alpha" },
+          { customerId: CID_B, label: "Abrange Beta" },
+        ],
+      },
+    );
+    expect(lote.ok).toBe(true);
+    expect(db.reporting.find((r) => r.customer_id === CID_A)?.source_mcc_customer_id).toBe(MCC_ABRANGE);
+
+    // Plano criado e aprovado por humano em CID_A enquanto a MCC estava conectada
+    const prop = await proporPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      {
+        customer_id: CID_A,
+        kind: "negatives",
+        reason: "Plano para testar corte imediato ao desconectar MCC",
+        operations: [
+          {
+            type: "add_negative_keywords",
+            level: "campaign",
+            campaign_id: "700111222",
+            negatives: [{ text: "gratis", match_type: "EXACT" }],
+          },
+        ],
+      },
+    );
+    expect(prop.ok).toBe(true);
+    if (!prop.ok) return;
+
+    const aprov = await aprovarPlanoGoogleAdsPorHumano(
+      { admin: db.admin, organizationId: ORG_ABRANGE, via: "session", actorUserId: USER_ADMIN, escopoOverride: semTeto },
+      { plan_id: prop.dados.plan_id, plan_hash: prop.dados.plan_hash },
+    );
+    expect(aprov.ok).toBe(true);
+
+    // Desconecta a MCC da Abrange => revoga CID_A e CID_B imediatamente
+    const desconn = await desconectarMccDaOrganizacao(
+      { admin: db.admin, organizationId: ORG_ABRANGE, actorUserId: USER_ADMIN },
+      MCC_ABRANGE,
+    );
+    expect(desconn.ok).toBe(true);
+    if (desconn.ok) {
+      expect(desconn.revokedCustomerIds.sort()).toEqual([CID_A, CID_B].sort());
+    }
+
+    // Listagem da Abrange mantém apenas a conexão individual
+    const listaAbrange = await listarContasAutorizadasPiloto(db.admin, ORG_ABRANGE, semTeto);
+    expect(listaAbrange.ok).toBe(true);
+    if (listaAbrange.ok) {
+      expect(listaAbrange.contas.map((c) => c.customerId)).toEqual([CID_INDIVIDUAL_ABRANGE]);
+    }
+
+    // Resolução e execução (dry_run e real) de plano já aprovado em CID_A falham imediatamente
+    const resA = await resolverConexaoAutorizadaPiloto(db.admin, ORG_ABRANGE, CID_A, semTeto);
+    expect(resA.ok).toBe(false);
+    if (!resA.ok) expect(resA.falha).toBe("sem_permissao");
+
+    const execDry = await executarPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      { plan_id: prop.dados.plan_id, plan_hash: prop.dados.plan_hash, dry_run: true },
+    );
+    expect(execDry.ok).toBe(false);
+    if (!execDry.ok) expect(execDry.erro).toBe("sem_permissao");
+
+    const execLive = await executarPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      { plan_id: prop.dados.plan_id, plan_hash: prop.dados.plan_hash, dry_run: false },
+    );
+    expect(execLive.ok).toBe(false);
+    if (!execLive.ok) expect(execLive.erro).toBe("sem_permissao");
+
+    // Conexão individual da BGS segue intacta e acessível
+    const bgsOk = await resolverConexaoAutorizadaPiloto(db.admin, ORG_BGS, CID_BGS_INDIVIDUAL, semTeto);
+    expect(bgsOk.ok).toBe(true);
+
+    // Defesa em profundidade: mesmo que restasse linha órfã com source_mcc_customer_id sem MCC ativa, é bloqueada
+    db.reporting.push({
+      organization_id: ORG_ABRANGE,
+      customer_id: CID_A,
+      login_customer_id: MCC_ABRANGE,
+      label: "Orfã da MCC",
+      refresh_token_encrypted: "enc:rt_orfa",
+      source_mcc_customer_id: MCC_ABRANGE,
+      agent_access_enabled: true,
+      agent_admitted_by_user_id: USER_ADMIN,
+      agent_admitted_at: "2026-12-18T12:00:00.000Z",
+    });
+    const listaSemOrfa = await listarContasAutorizadasPiloto(db.admin, ORG_ABRANGE, semTeto);
+    expect(listaSemOrfa.ok).toBe(true);
+    if (listaSemOrfa.ok) {
+      expect(listaSemOrfa.contas.map((c) => c.customerId)).toEqual([CID_INDIVIDUAL_ABRANGE]);
+    }
+    const resOrfa = await resolverConexaoAutorizadaPiloto(db.admin, ORG_ABRANGE, CID_A, semTeto);
+    expect(resOrfa.ok).toBe(false);
+    if (!resOrfa.ok) {
+      expect(resOrfa.falha).toBe("sem_permissao");
+      expect(resOrfa.detalhe).toContain("desconectada");
+    }
+
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "google_ads.mcc_disconnected",
+        organizationId: ORG_ABRANGE,
+        metadata: expect.objectContaining({
+          mcc_customer_id: MCC_ABRANGE,
+          revoked_count: 2,
+        }),
+      }),
+    );
   });
 });

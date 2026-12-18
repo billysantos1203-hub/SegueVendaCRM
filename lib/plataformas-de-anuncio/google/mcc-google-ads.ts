@@ -385,6 +385,7 @@ export async function admitirContasSelecionadasDaMcc(
       login_customer_id: mccId,
       label: sanitizarLabel(customLabel, cli.descriptiveName || cid),
       refresh_token_encrypted: mccRow.refresh_token_encrypted,
+      source_mcc_customer_id: mccId,
       agent_access_enabled: true,
       agent_admitted_by_user_id: deps.actorUserId,
       agent_admitted_at: agoraIso,
@@ -426,5 +427,93 @@ export async function admitirContasSelecionadasDaMcc(
       loginCustomerId: mccId,
       agentAdmittedAt: agoraIso,
     })),
+  };
+}
+
+/**
+ * Desconecta uma MCC da organização e revoga imediatamente o acesso e a credencial
+ * copiada de TODAS as contas admitidas por aquela MCC (`source_mcc_customer_id = mccId`).
+ * Conexões individuais (`source_mcc_customer_id IS NULL`) permanecem intactas.
+ */
+export async function desconectarMccDaOrganizacao(
+  deps: { admin: SupabaseClient; organizationId: string; actorUserId: string },
+  mccCustomerIdInput: string,
+): Promise<
+  | { ok: true; mccCustomerId: string; revokedCustomerIds: string[] }
+  | { ok: false; erro: string; detalhe: string; status_http: number }
+> {
+  const mccId = normalizarCustomerId(mccCustomerIdInput);
+  if (!/^\d{10}$/.test(mccId)) {
+    return {
+      ok: false,
+      erro: "validation_failed",
+      detalhe: "ID da MCC inválido.",
+      status_http: 422,
+    };
+  }
+
+  const { data: removedMcc, error: delMccErr } = await deps.admin
+    .from("google_ads_mcc_connections")
+    .delete()
+    .eq("organization_id", deps.organizationId)
+    .eq("mcc_customer_id", mccId)
+    .select("mcc_customer_id")
+    .maybeSingle();
+
+  if (delMccErr) {
+    return {
+      ok: false,
+      erro: "transitorio",
+      detalhe: "Falha ao desconectar a MCC desta organização.",
+      status_http: 500,
+    };
+  }
+  if (!removedMcc) {
+    return {
+      ok: false,
+      erro: "sem_conexao",
+      detalhe: "Conexão MCC não encontrada nesta organização.",
+      status_http: 404,
+    };
+  }
+
+  const { data: removedAccounts, error: delAccErr } = await deps.admin
+    .from("google_ads_reporting_accounts")
+    .delete()
+    .eq("organization_id", deps.organizationId)
+    .eq("source_mcc_customer_id", mccId)
+    .select("customer_id");
+
+  if (delAccErr) {
+    return {
+      ok: false,
+      erro: "transitorio",
+      detalhe: "MCC desconectada, mas houve erro ao revogar as contas vinculadas. Verifique as contas admitidas.",
+      status_http: 500,
+    };
+  }
+
+  const revokedCustomerIds = ((removedAccounts ?? []) as Array<{ customer_id: string }>).map((r) =>
+    normalizarCustomerId(r.customer_id),
+  );
+
+  await audit({
+    action: "google_ads.mcc_disconnected",
+    actorUserId: deps.actorUserId,
+    organizationId: deps.organizationId,
+    resourceType: "google_ads_mcc_connections",
+    resourceId: null,
+    metadata: {
+      platform: "google_ads",
+      mcc_customer_id: mccId,
+      revoked_count: revokedCustomerIds.length,
+      revoked_customer_ids: revokedCustomerIds,
+    },
+  });
+
+  return {
+    ok: true,
+    mccCustomerId: mccId,
+    revokedCustomerIds,
   };
 }

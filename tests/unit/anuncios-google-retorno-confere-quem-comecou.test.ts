@@ -205,7 +205,7 @@ describe("conectar uma segunda conta de relatórios", () => {
     });
     expect(fake.gravar.mock.calls).toEqual([["google_ads_reporting_accounts", {
       organization_id: ORG, customer_id: "1112223333", login_customer_id: "5556667777",
-      label: "Unidade B", refresh_token_encrypted: "cifrado",
+      label: "Unidade B", refresh_token_encrypted: "cifrado", source_mcc_customer_id: null,
     }, { onConflict: "organization_id,customer_id" }]]);
     expect((await voltar(state, cookie)).erro).toBe("estado_invalido");
     expect(fake.gravar).toHaveBeenCalledOnce();

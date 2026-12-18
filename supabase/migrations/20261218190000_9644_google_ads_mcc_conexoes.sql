@@ -20,4 +20,15 @@ create trigger trg_google_ads_mcc_connections_updated_at
   before update on public.google_ads_mcc_connections
   for each row execute function public.fn_set_updated_at();
 
+-- Proveniencia da autorizacao: contas admitidas em lote via MCC guardam o ID da MCC de origem
+-- para que desconectar a MCC revogue imediatamente o acesso e a credencial copiada dessas contas,
+-- preservando integralmente conexoes individuais (source_mcc_customer_id IS NULL).
+alter table public.google_ads_reporting_accounts
+  add column if not exists source_mcc_customer_id text
+    check (source_mcc_customer_id is null or source_mcc_customer_id ~ '^[0-9]{10}$');
+
+create index if not exists google_ads_reporting_accounts_org_source_mcc_idx
+  on public.google_ads_reporting_accounts (organization_id, source_mcc_customer_id)
+  where source_mcc_customer_id is not null;
+
 notify pgrst, 'reload schema';
