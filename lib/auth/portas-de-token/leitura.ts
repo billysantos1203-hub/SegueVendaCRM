@@ -20,6 +20,11 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   // de sessão e não entra.
   "/api/v1/ads/meta/accounts",
   "/api/v1/ads/meta/campaigns",
+  "/api/v1/ads/google/accounts",
+  "/api/v1/ads/google/report",
+  "/api/v1/ads/google/weekly-proposal",
+  "/api/v1/ads/google/plans",
+  "/api/v1/ads/google/plans/[planId]/execute",
   "/api/v1/audit",
   "/api/v1/imports",
   "/api/v1/imports/[id]",

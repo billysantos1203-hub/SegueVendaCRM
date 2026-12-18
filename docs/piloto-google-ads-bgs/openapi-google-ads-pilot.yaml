@@ -1,0 +1,150 @@
+openapi: 3.1.0
+info:
+  title: SegueVenda Google Ads Pilot API (Carteira BGS)
+  version: 1.1.0
+  description: >
+    Interface autenticada no SegueVenda para leitura, planejamento pré-validado (validateOnly),
+    simulação dry-run e execução mediante aprovação humana verificável no navegador.
+    Escopo fail-closed: requer GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS e GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS no servidor.
+servers:
+  - url: https://crm.seguevenda.app.br
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token dsk_... da organização BGS Marketing (escopos mcp:read e mcp:write, papel manager).
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/ads/google/accounts:
+    get:
+      operationId: listGoogleAdsAccounts
+      summary: Lista contas Google Ads autorizadas (fail-closed) para a organização do token
+      responses:
+        "200":
+          description: Lista de contas autorizadas
+        "403":
+          description: Piloto não configurado ou organização fora do escopo
+  /api/v1/ads/google/report:
+    get:
+      operationId: getGoogleAdsReport
+      summary: Relatório completo somente leitura (campanhas, grupos, anúncios, palavras-chave, termos e conversões)
+      parameters:
+        - name: customer_id
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "3842554719"
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: compare_previous
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+        - name: limite_termos
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 200
+      responses:
+        "200":
+          description: Relatório comparativo com CPA="—" quando conversões = 0
+  /api/v1/ads/google/weekly-proposal:
+    get:
+      operationId: getGoogleAdsWeeklyProposal
+      summary: Relatório semanal e propostas separando negativas claras de termos para revisão
+      parameters:
+        - name: customer_id
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "3842554719"
+        - name: stage_plan
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Prévia semanal (nunca aplica mudanças)
+  /api/v1/ads/google/plans:
+    post:
+      operationId: proposeGoogleAdsPlan
+      summary: Cria e pré-valida (validateOnly) um plano de alteração sem gravar na conta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_id, kind, reason, operations]
+              properties:
+                customer_id:
+                  type: string
+                kind:
+                  type: string
+                  enum: [creation, edit, status, negatives, optimization]
+                reason:
+                  type: string
+                supporting_data:
+                  type: object
+                  additionalProperties: true
+                operations:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+      responses:
+        "201":
+          description: Plano salvo com plan_id, plan_hash, review_reference e flags de gasto
+  /api/v1/ads/google/plans/{planId}/execute:
+    post:
+      operationId: executeGoogleAdsPlan
+      summary: Executa simulação dry_run (padrão true) ou gravação real após aprovação humana verificável por sessão
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_hash]
+              properties:
+                plan_hash:
+                  type: string
+                dry_run:
+                  type: boolean
+                  default: true
+                confirm_spend_reactivation:
+                  type: boolean
+                  default: false
+                idempotency_key:
+                  type: string
+      responses:
+        "200":
+          description: Resultado da simulação dry_run ou da execução confirmada pós-leitura
+        "403":
+          description: Execução real bloqueada (GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED != true ou sem aprovação humana verificável)

@@ -39,6 +39,13 @@ import {
   crmGetLeadAttachment,
 } from "./leads";
 import { crmGetPipelineForecast, crmListPipelines } from "./pipelines";
+import {
+  crmGoogleAdsExecutePlan,
+  crmGoogleAdsGetReport,
+  crmGoogleAdsListAccounts,
+  crmGoogleAdsProposeChanges,
+  crmGoogleAdsWeeklyProposal,
+} from "./google-ads";
 import { crmSendMaterial, crmSendWhatsappMessage } from "./messages";
 import { crmPublishWhatsappStatus } from "./status";
 import { crmStartConversationAndSend } from "./start-conversation";
@@ -180,6 +187,9 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmConsultarReceita,
   crmListPrivacyRequests,
   crmGetProspectingSiteAudit,
+  crmGoogleAdsListAccounts,
+  crmGoogleAdsGetReport,
+  crmGoogleAdsWeeklyProposal,
   crmListTasks,
   // read — organizar a operação (W4)
   crmListStages,
@@ -258,6 +268,9 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmUpdateTask,
   // Apagar (#4516): a que o arquivo da main não traz.
   crmDeleteTask,
+  // write — piloto Google Ads (apenasHumano, exigem aprovação vinculante)
+  crmGoogleAdsProposeChanges,
+  crmGoogleAdsExecutePlan,
   // handoff (special)
   crmRequestHumanHandoff,
 ] as unknown as ReadonlyArray<McpToolDefinition>;

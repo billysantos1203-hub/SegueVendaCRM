@@ -618,6 +618,10 @@ const schema = z.object({
   GOOGLE_ADS_DEVELOPER_TOKEN: z.string().optional().default(""),
   GOOGLE_ADS_OAUTH_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_ADS_OAUTH_CLIENT_SECRET: z.string().optional().default(""),
+  // Escopo fail-closed do piloto Google Ads (BGS Marketing + Cleber Naylor).
+  GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS: z.string().optional().default(""),
+  GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS: z.string().optional().default(""),
+  GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED: z.string().optional().default(""),
 
   // Nuvemshop — opcional (template genérico open-source). Só exigidas quando
   // NUVEMSHOP_ENABLED=true; o runtime já degrada via getConfig()==null.

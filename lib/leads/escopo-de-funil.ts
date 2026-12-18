@@ -226,6 +226,9 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_test_ai_agent_version: "sem_funil",
   crm_publish_ai_agent_version: "sem_funil",
   crm_rollback_ai_agent: "sem_funil",
+  // Piloto Google Ads (carteira BGS, apenasHumano + requiresRole manager): opera em contas Google Ads via aprovação explícita, nunca em funil/crm_leads.
+  crm_google_ads_propose_changes: "sem_funil",
+  crm_google_ads_execute_plan: "sem_funil",
 };
 
 /**
