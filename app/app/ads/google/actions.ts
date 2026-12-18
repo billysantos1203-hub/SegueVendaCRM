@@ -11,6 +11,7 @@ import { googleAdsEstaConfigurado } from "@/lib/plataformas-de-anuncio/google/co
 import { lerContaDeRelatorio, listarContasDeRelatorio } from "@/lib/plataformas-de-anuncio/google/contas-de-relatorio";
 import { execucaoRealPilotoHabilitadaParaConta } from "@/lib/plataformas-de-anuncio/google/piloto-escopo";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { ContaAdmissaoGoogleResumo } from "./_components/ContasAdmitidasGoogleAds";
 import type { ResumoMidiaGoogle } from "./_components/MidiaGoogleAds";
 import type { ItemPreviaPlanoResumo, PlanoPilotoGoogleResumo } from "./_components/PlanosPilotoGoogleAds";
 
@@ -70,6 +71,105 @@ export async function carregarMidiaGoogle(periodo: { de: string; ate: string }, 
   return { ok: true, contaId: conexao.dados.customerId, campanhas: resposta.dados };
 }
 
+export async function listarContasAdmissaoGoogle(): Promise<
+  { ok: true; contas: ContaAdmissaoGoogleResumo[] } | { ok: false; detalhe: string }
+> {
+  const acesso = await requireRole("manager", { allowPlatformAdmin: true });
+  if (!acesso.ok) {
+    return {
+      ok: false,
+      detalhe: "Entre com uma conta com permissão para ver as contas Google Ads da organização.",
+    };
+  }
+
+  const { data, error } = await createAdminClient()
+    .from("google_ads_reporting_accounts")
+    .select("customer_id, label, login_customer_id, agent_access_enabled, agent_admitted_at")
+    .eq("organization_id", acesso.org.orgId)
+    .order("label")
+    .order("customer_id");
+
+  if (error) {
+    return {
+      ok: false,
+      detalhe: "Não foi possível carregar as contas Google Ads da organização.",
+    };
+  }
+
+  const contas: ContaAdmissaoGoogleResumo[] = (data ?? []).map((row) => {
+    const cid = String(row.customer_id);
+    const admitted = Boolean(row.agent_access_enabled);
+    return {
+      customerId: cid,
+      label: String(row.label),
+      loginCustomerId: row.login_customer_id ? String(row.login_customer_id) : null,
+      agentAccessEnabled: admitted,
+      agentAdmittedAt: row.agent_admitted_at ? String(row.agent_admitted_at) : null,
+      liveExecutionEnabled: admitted && execucaoRealPilotoHabilitadaParaConta(cid),
+    };
+  });
+
+  return { ok: true, contas };
+}
+
+export async function atualizarAdmissaoContaGoogleAds(
+  customerId: string,
+  admitted: boolean,
+): Promise<
+  | {
+      ok: true;
+      agentAccessEnabled: boolean;
+      agentAdmittedAt: string | null;
+      liveExecutionEnabled: boolean;
+    }
+  | { ok: false; detalhe: string }
+> {
+  const acesso = await requireRole("admin", { allowPlatformAdmin: true });
+  if (!acesso.ok || !podeAdministrarEmpresa(acesso.user, acesso.org)) {
+    return { ok: false, detalhe: "Apenas administradores podem admitir ou revogar contas no agente." };
+  }
+  const restricao = supportWriteError(acesso.user.support);
+  if (restricao) return { ok: false, detalhe: restricao };
+  if (!customerIdValido.safeParse(customerId).success || typeof admitted !== "boolean") {
+    return { ok: false, detalhe: "Conta de anúncios ou estado inválido." };
+  }
+
+  const agoraIso = new Date().toISOString();
+  const { data, error } = await createAdminClient()
+    .from("google_ads_reporting_accounts")
+    .update({
+      agent_access_enabled: admitted,
+      agent_admitted_by_user_id: admitted ? acesso.user.id : null,
+      agent_admitted_at: admitted ? agoraIso : null,
+    })
+    .eq("organization_id", acesso.org.orgId)
+    .eq("customer_id", customerId)
+    .select("customer_id, agent_access_enabled, agent_admitted_at")
+    .maybeSingle();
+
+  if (error || !data) {
+    return { ok: false, detalhe: "Conta não encontrada nesta organização ou falha ao atualizar admissão." };
+  }
+
+  await audit({
+    action: "google_ads.account_admission_updated",
+    actorUserId: acesso.user.id,
+    organizationId: acesso.org.orgId,
+    resourceType: "google_ads_reporting_accounts",
+    resourceId: null,
+    metadata: { customer_id: customerId, agent_access_enabled: admitted },
+  });
+
+  revalidatePath("/app/ads/google");
+  const enabled = Boolean(data.agent_access_enabled);
+  return {
+    ok: true,
+    agentAccessEnabled: enabled,
+    agentAdmittedAt: data.agent_admitted_at ? String(data.agent_admitted_at) : null,
+    liveExecutionEnabled: enabled && execucaoRealPilotoHabilitadaParaConta(customerId),
+  };
+}
+
 export async function listarPlanosPilotoGoogle(): Promise<
   { ok: true; planos: PlanoPilotoGoogleResumo[] } | { ok: false; detalhe: string }
 > {
@@ -78,29 +178,42 @@ export async function listarPlanosPilotoGoogle(): Promise<
     return { ok: false, detalhe: "Entre com uma conta com permissão para ver os planos do piloto Google Ads." };
   }
 
-  const { data, error } = await createAdminClient()
-    .from("google_ads_change_plans")
-    .select(
-      "id, customer_id, login_customer_id, plan_hash, review_reference, status, requires_campaign_activation, requires_spend_confirmation, summary, plan_payload, human_approved_by_user_id, human_approved_at, expires_at, created_at",
-    )
-    .eq("organization_id", acesso.org.orgId)
-    .order("created_at", { ascending: false })
-    .limit(25);
+  const admin = createAdminClient();
+  const [planosResp, admitidasResp] = await Promise.all([
+    admin
+      .from("google_ads_change_plans")
+      .select(
+        "id, customer_id, login_customer_id, plan_hash, review_reference, status, requires_campaign_activation, requires_spend_confirmation, summary, plan_payload, human_approved_by_user_id, human_approved_at, expires_at, created_at",
+      )
+      .eq("organization_id", acesso.org.orgId)
+      .order("created_at", { ascending: false })
+      .limit(25),
+    admin
+      .from("google_ads_reporting_accounts")
+      .select("customer_id")
+      .eq("organization_id", acesso.org.orgId)
+      .eq("agent_access_enabled", true),
+  ]);
 
-  if (error) {
+  if (planosResp.error) {
     return { ok: false, detalhe: "Não foi possível carregar os planos do piloto Google Ads." };
   }
 
-  const planos: PlanoPilotoGoogleResumo[] = (data ?? []).map((row) => {
+  const admitidas = new Set(
+    ((admitidasResp.data ?? []) as Array<{ customer_id: string }>).map((r) => String(r.customer_id)),
+  );
+
+  const planos: PlanoPilotoGoogleResumo[] = (planosResp.data ?? []).map((row) => {
     const payload = (row.plan_payload ?? {}) as {
       reason?: string;
       items_preview?: ItemPreviaPlanoResumo[];
       spend_confirmation_reasons?: string[];
       google_validation?: { ok?: boolean };
     };
+    const cid = String(row.customer_id);
     return {
       id: String(row.id),
-      customer_id: String(row.customer_id),
+      customer_id: cid,
       login_customer_id: row.login_customer_id ? String(row.login_customer_id) : null,
       plan_hash: String(row.plan_hash),
       review_reference: String(row.review_reference),
@@ -110,7 +223,7 @@ export async function listarPlanosPilotoGoogle(): Promise<
       spend_confirmation_reasons: Array.isArray(payload.spend_confirmation_reasons)
         ? payload.spend_confirmation_reasons
         : [],
-      live_execution_enabled: execucaoRealPilotoHabilitadaParaConta(String(row.customer_id)),
+      live_execution_enabled: admitidas.has(cid) && execucaoRealPilotoHabilitadaParaConta(cid),
       summary: String(row.summary ?? ""),
       reason: typeof payload.reason === "string" ? payload.reason : "",
       validate_only_ok:

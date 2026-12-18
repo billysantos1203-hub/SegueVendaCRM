@@ -504,11 +504,11 @@ export async function executarPlanoGoogleAds(
     };
   }
 
-  // Bloqueio explícito quando execução real está desligada globalmente ou para esta conta.
+  // Bloqueio explícito quando execução real está desligada globalmente ou barrada pelo teto opcional de emergência.
   if (!liveEnabled) {
     const detalhe = !liveGlobalEnabled
-      ? "Execução real bloqueada neste piloto (GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED != true). Use dry_run=true para validar sem gravar mudanças na conta."
-      : `Execução real bloqueada para a conta ${plan.customer_id} (não incluída em GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS). Use dry_run=true ou adicione a conta na allowlist de escrita real.`;
+      ? "Execução real bloqueada neste servidor (GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED != true). Use dry_run=true para validar sem gravar mudanças na conta."
+      : `Execução real bloqueada para a conta ${plan.customer_id} pelo teto opcional GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS. Use dry_run=true ou remova o teto de emergência.`;
     return {
       ok: false,
       erro: "live_execution_blocked",

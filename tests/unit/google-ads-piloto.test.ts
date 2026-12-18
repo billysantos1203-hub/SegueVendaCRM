@@ -45,47 +45,94 @@ import {
 } from "@/lib/plataformas-de-anuncio/google/piloto-planos";
 
 const ORG_BGS = PILOT_DEFAULT_ORG_ID_BGS;
+const ORG_ABRANGE = "9e34360e-4bc5-47be-a500-925896c1d798";
 const OUTRA_ORG = "984903b4-3196-4dba-90c9-965690616986";
 const USER_HUMANO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const CLEBER_CID = PILOT_DEFAULT_CUSTOMER_ID_CLEBER;
 const VMBC_CID = "5348458921";
+const TOMAZ_CID = "6815667519";
+const RONALDO_CID = "6016264388";
 const BGS_MCC = "8824067650";
+const ABRANGE_MCC = "1017712100";
 const ABRANGE_SAMPLE_CID = "2982683100";
+const NOVA_CONTA_CID = "7778889990";
 
 const ESCOPO_BGS_CLEBER = {
   allowedOrgIds: lerAllowlistOrgsPiloto(ORG_BGS),
   allowedCustomerIds: lerAllowlistClientesPiloto(CLEBER_CID),
 };
 
+interface ContaDub {
+  organization_id: string;
+  customer_id: string;
+  login_customer_id: string | null;
+  label: string;
+  refresh_token: string;
+  agent_access_enabled: boolean;
+  agent_admitted_at: string | null;
+}
+
 function criarSupabaseDub(opcoes?: {
-  contas?: Array<{ customer_id: string; login_customer_id: string | null; label: string; refresh_token?: string }>;
+  contas?: ContaDub[];
 }) {
-  const contas = opcoes?.contas ?? [
-    {
-      customer_id: CLEBER_CID,
-      login_customer_id: BGS_MCC,
-      label: "Cleber Naylor",
-      refresh_token: "rt_cleber_secreto",
-    },
-    {
-      customer_id: VMBC_CID,
-      login_customer_id: BGS_MCC,
-      label: "VMBC - TRAB",
-      refresh_token: "rt_vmbc_secreto",
-    },
-  ];
+  const contas: ContaDub[] = opcoes?.contas
+    ? opcoes.contas.map((c) => ({ ...c }))
+    : [
+        {
+          organization_id: ORG_BGS,
+          customer_id: CLEBER_CID,
+          login_customer_id: BGS_MCC,
+          label: "Cleber Naylor",
+          refresh_token: "rt_cleber_secreto",
+          agent_access_enabled: true,
+          agent_admitted_at: "2026-12-18T12:00:00.000Z",
+        },
+        {
+          organization_id: ORG_BGS,
+          customer_id: VMBC_CID,
+          login_customer_id: BGS_MCC,
+          label: "VMBC - TRAB",
+          refresh_token: "rt_vmbc_secreto",
+          agent_access_enabled: true,
+          agent_admitted_at: "2026-12-18T12:00:00.000Z",
+        },
+        {
+          organization_id: ORG_BGS,
+          customer_id: TOMAZ_CID,
+          login_customer_id: BGS_MCC,
+          label: "Tomaz Adv",
+          refresh_token: "rt_tomaz_secreto",
+          agent_access_enabled: true,
+          agent_admitted_at: "2026-12-18T12:00:00.000Z",
+        },
+        {
+          organization_id: ORG_BGS,
+          customer_id: RONALDO_CID,
+          login_customer_id: BGS_MCC,
+          label: "Ronaldo Machado (Prev)",
+          refresh_token: "rt_ronaldo_secreto",
+          agent_access_enabled: true,
+          agent_admitted_at: "2026-12-18T12:00:00.000Z",
+        },
+      ];
   const plans = new Map<string, Record<string, unknown>>();
   const idemp = new Map<string, Record<string, unknown>>();
   let planSeq = 1;
 
   const from = (table: string) => {
     const filtros: Record<string, unknown> = {};
+    let exigirRtNaoNulo = false;
     let pendingInsert: Record<string, unknown> | null = null;
     let pendingUpdate: Record<string, unknown> | null = null;
 
     const builder: Record<string, unknown> = {
       select: () => builder,
-      not: () => builder,
+      not: (col: string, op: string, val: unknown) => {
+        if (table === "google_ads_reporting_accounts" && col === "refresh_token_encrypted" && op === "is" && val === null) {
+          exigirRtNaoNulo = true;
+        }
+        return builder;
+      },
       gt: () => builder,
       is: () => builder,
       or: () => builder,
@@ -132,14 +179,17 @@ function criarSupabaseDub(opcoes?: {
       maybeSingle: async () => {
         if (table === "google_ads_reporting_accounts") {
           const c = contas.find(
-            (x) => x.customer_id === filtros.customer_id && filtros.organization_id === ORG_BGS,
+            (x) => x.customer_id === filtros.customer_id && x.organization_id === filtros.organization_id,
           );
           if (!c) return { data: null, error: null };
           return {
             data: {
               customer_id: c.customer_id,
               login_customer_id: c.login_customer_id,
-              refresh_token_encrypted: `enc:${c.refresh_token}`,
+              label: c.label,
+              agent_access_enabled: c.agent_access_enabled,
+              agent_admitted_at: c.agent_admitted_at,
+              refresh_token_encrypted: c.refresh_token ? `enc:${c.refresh_token}` : null,
             },
             error: null,
           };
@@ -185,10 +235,19 @@ function criarSupabaseDub(opcoes?: {
           return resolve({ data: null, error: null });
         }
         if (table === "google_ads_reporting_accounts") {
-          if (filtros.organization_id !== ORG_BGS) {
-            return resolve({ data: [], error: null });
-          }
-          return resolve({ data: contas, error: null });
+          const filtradas = contas.filter((c) => {
+            if (filtros.organization_id !== undefined && c.organization_id !== filtros.organization_id) return false;
+            if (filtros.agent_access_enabled !== undefined && c.agent_access_enabled !== filtros.agent_access_enabled) return false;
+            if (exigirRtNaoNulo && !c.refresh_token) return false;
+            return true;
+          });
+          return resolve({
+            data: filtradas.map((c) => ({
+              ...c,
+              refresh_token_encrypted: c.refresh_token ? `enc:${c.refresh_token}` : null,
+            })),
+            error: null,
+          });
         }
         return resolve({ data: [], error: null });
       },
@@ -207,12 +266,30 @@ function criarSupabaseDub(opcoes?: {
   return {
     admin: { from, rpc } as never,
     plans,
+    adicionarConta: (conta: ContaDub) => {
+      contas.push({ ...conta });
+    },
+    definirAdmissao: (orgId: string, customerId: string, enabled: boolean) => {
+      const alvo = contas.find((c) => c.organization_id === orgId && c.customer_id === customerId);
+      if (alvo) {
+        alvo.agent_access_enabled = enabled;
+        alvo.agent_admitted_at = enabled ? new Date().toISOString() : null;
+      }
+    },
+    removerConta: (orgId: string, customerId: string) => {
+      const idx = contas.findIndex((c) => c.organization_id === orgId && c.customer_id === customerId);
+      if (idx >= 0) contas.splice(idx, 1);
+    },
   };
 }
 
 function criarFetchCleberMock(opcoes?: {
+  customerId?: string;
+  descriptiveName?: string;
   mutateHandler?: (body: Record<string, unknown>, callIndex: number) => { status: number; json: unknown };
 }) {
+  const customerIdMock = opcoes?.customerId ?? CLEBER_CID;
+  const descriptiveNameMock = opcoes?.descriptiveName ?? "Cleber Mauricio Naylor";
   const mutateCalls: Array<Record<string, unknown>> = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input);
@@ -235,8 +312,8 @@ function criarFetchCleberMock(opcoes?: {
             results: [
               {
                 customer: {
-                  id: CLEBER_CID,
-                  descriptiveName: "Cleber Mauricio Naylor",
+                  id: customerIdMock,
+                  descriptiveName: descriptiveNameMock,
                   timeZone: "America/Sao_Paulo",
                   currencyCode: "BRL",
                   status: "ENABLED",
@@ -562,43 +639,51 @@ describe("Piloto Google Ads (carteira BGS)", () => {
     auditSpy.mockClear();
   });
 
-  it("1. falha fechado quando allowlist está ausente e restringe apenas a BGS Marketing + Cleber Naylor 3842554719", async () => {
+  it("1. admite as 4 contas da BGS pelo banco sem IDs fixos no .env, isola organizações e respeita teto opcional de emergência", async () => {
     const { admin } = criarSupabaseDub();
 
-    // Sem config explícita => recusa tudo (fail-closed)
-    const vazio = {
+    // Sem IDs fixos no .env => valem todas as contas expressamente admitidas no banco para a org
+    const semTetoEnv = {
       allowedOrgIds: lerAllowlistOrgsPiloto(""),
       allowedCustomerIds: lerAllowlistClientesPiloto(""),
+      liveExecutionEnabled: "true",
+      liveExecutionCustomerIds: lerAllowlistExecucaoRealPiloto(""),
     };
-    const listVazio = await listarContasAutorizadasPiloto(admin, ORG_BGS, vazio);
-    expect(listVazio.ok).toBe(false);
-    if (!listVazio.ok) expect(listVazio.falha).toBe("piloto_nao_configurado");
+    const listaBgs = await listarContasAutorizadasPiloto(admin, ORG_BGS, semTetoEnv);
+    expect(listaBgs.ok).toBe(true);
+    if (!listaBgs.ok) return;
+    expect(listaBgs.contas.map((c) => c.customerId)).toEqual([CLEBER_CID, VMBC_CID, TOMAZ_CID, RONALDO_CID]);
+    expect(listaBgs.contas.every((c) => c.live_execution_enabled === true)).toBe(true);
 
-    const connVazio = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, CLEBER_CID, vazio);
-    expect(connVazio.ok).toBe(false);
-    if (!connVazio.ok) expect(connVazio.falha).toBe("sem_permissao");
+    // Outra organização (Abrange ainda sem contas admitidas) não vê contas da BGS
+    const listaAbrangeVazia = await listarContasAutorizadasPiloto(admin, ORG_ABRANGE, semTetoEnv);
+    expect(listaAbrangeVazia.ok).toBe(true);
+    if (listaAbrangeVazia.ok) expect(listaAbrangeVazia.contas).toEqual([]);
 
-    // Configurado apenas BGS Marketing + Cleber 3842554719
-    const lista = await listarContasAutorizadasPiloto(admin, ORG_BGS, ESCOPO_BGS_CLEBER);
-    expect(lista.ok).toBe(true);
-    if (!lista.ok) return;
-    expect(lista.contas.map((c) => c.customerId)).toEqual([CLEBER_CID]);
+    const crossOrg = await resolverConexaoAutorizadaPiloto(admin, OUTRA_ORG, CLEBER_CID, semTetoEnv);
+    expect(crossOrg.ok).toBe(false);
+    if (!crossOrg.ok) expect(crossOrg.falha).toBe("sem_permissao");
 
-    // Outra organização é recusada mesmo se tentar Cleber
-    const outraOrg = await resolverConexaoAutorizadaPiloto(admin, OUTRA_ORG, CLEBER_CID, ESCOPO_BGS_CLEBER);
-    expect(outraOrg.ok).toBe(false);
-    if (!outraOrg.ok) expect(outraOrg.falha).toBe("sem_permissao");
+    // Conta fora do cadastro (visível só na MCC) é recusada
+    const foraCadastro = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, ABRANGE_SAMPLE_CID, semTetoEnv);
+    expect(foraCadastro.ok).toBe(false);
+    if (!foraCadastro.ok) {
+      expect(foraCadastro.falha).toBe("sem_permissao");
+      expect(foraCadastro.detalhe).toContain("MCC");
+    }
+    expect(JSON.stringify(foraCadastro)).not.toContain("secreto");
 
-    // Outra conta da BGS (VMBC) e conta da Abrange são recusadas fora da allowlist do piloto
-    const negadoVmbc = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, VMBC_CID, ESCOPO_BGS_CLEBER);
-    expect(negadoVmbc.ok).toBe(false);
-    const negadoAbrange = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, ABRANGE_SAMPLE_CID, ESCOPO_BGS_CLEBER);
-    expect(negadoAbrange.ok).toBe(false);
+    // Teto opcional de emergência no .env continua funcionando se preenchido
+    const listaTeto = await listarContasAutorizadasPiloto(admin, ORG_BGS, ESCOPO_BGS_CLEBER);
+    expect(listaTeto.ok).toBe(true);
+    if (listaTeto.ok) expect(listaTeto.contas.map((c) => c.customerId)).toEqual([CLEBER_CID]);
 
-    // Cleber autorizado e sem vazamento de segredos
-    const okCleber = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, "384-255-4719", ESCOPO_BGS_CLEBER);
+    const negadoTetoVmbc = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, VMBC_CID, ESCOPO_BGS_CLEBER);
+    expect(negadoTetoVmbc.ok).toBe(false);
+
+    // Cleber autorizado com máscara e sem vazamento
+    const okCleber = await resolverConexaoAutorizadaPiloto(admin, ORG_BGS, "384-255-4719", semTetoEnv);
     expect(okCleber.ok).toBe(true);
-    expect(JSON.stringify(negadoAbrange)).not.toContain("secreto");
   });
 
   it("2. servidor MCP (/api/mcp) expõe as 5 ferramentas do piloto mesmo marcadas apenasHumano para token manager", async () => {
@@ -1248,38 +1333,39 @@ describe("Piloto Google Ads (carteira BGS)", () => {
     });
   });
 
-  it("10. controla escrita real por conta (GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS) mantendo leitura/dry-run nas demais", async () => {
-    const RONALDO_CID = "6016264388";
-    expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "true", "")).toBe(false);
+  it("10. controla escrita real com flag global + teto opcional de emergência (sem IDs fixos libera toda conta admitida)", async () => {
+    expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "true", "")).toBe(true);
+    expect(execucaoRealPilotoHabilitadaParaConta(CLEBER_CID, "true", "")).toBe(true);
     expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "true", RONALDO_CID)).toBe(true);
     expect(execucaoRealPilotoHabilitadaParaConta(CLEBER_CID, "true", RONALDO_CID)).toBe(false);
+    expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "false", "")).toBe(false);
     expect(execucaoRealPilotoHabilitadaParaConta(RONALDO_CID, "false", RONALDO_CID)).toBe(false);
 
     const { admin } = criarSupabaseDub();
     const { fetchImpl } = criarFetchCleberMock();
     const transporte = { fetchImpl, appConfig: TRANSPORTE_CONFIG, accessToken: "at-test" };
 
-    const escopoDuasContas = {
+    const escopoTetoVmbc = {
       allowedOrgIds: lerAllowlistOrgsPiloto(ORG_BGS),
       allowedCustomerIds: lerAllowlistClientesPiloto(`${CLEBER_CID},${VMBC_CID}`),
       liveExecutionEnabled: "true",
       liveExecutionCustomerIds: lerAllowlistExecucaoRealPiloto(VMBC_CID),
     };
 
-    const lista = await listarContasAutorizadasPiloto(admin, ORG_BGS, escopoDuasContas);
+    const lista = await listarContasAutorizadasPiloto(admin, ORG_BGS, escopoTetoVmbc);
     expect(lista.ok).toBe(true);
     if (!lista.ok) return;
     const porId = new Map(lista.contas.map((c) => [c.customerId, c.live_execution_enabled]));
     expect(porId.get(CLEBER_CID)).toBe(false);
     expect(porId.get(VMBC_CID)).toBe(true);
 
-    // Plano para Cleber permanece bloqueado para escrita real mesmo com flag global ligada e plano aprovado por humano
+    // Plano para Cleber permanece bloqueado quando o teto opcional de emergência não inclui a conta
     const planoCleber = await proporPlanoGoogleAds(
       {
         admin,
         organizationId: ORG_BGS,
         actor: { type: "api_token", id: "tok-gpt" },
-        escopoOverride: escopoDuasContas,
+        escopoOverride: escopoTetoVmbc,
         liveExecutionEnabledOverride: "true",
         liveExecutionCustomersOverride: VMBC_CID,
         transporte,
@@ -1287,7 +1373,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
       {
         customer_id: CLEBER_CID,
         kind: "negatives",
-        reason: "Teste negativa em conta somente leitura",
+        reason: "Teste negativa com teto opcional de emergência",
         operations: [
           {
             type: "add_negative_keywords",
@@ -1304,7 +1390,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
     expect(planoCleber.dados.execution_mode_available).toBe("dry_run_only");
 
     await aprovarPlanoGoogleAdsPorHumano(
-      { admin, organizationId: ORG_BGS, via: "session", actorUserId: USER_HUMANO, escopoOverride: escopoDuasContas },
+      { admin, organizationId: ORG_BGS, via: "session", actorUserId: USER_HUMANO, escopoOverride: escopoTetoVmbc },
       { plan_id: planoCleber.dados.plan_id, plan_hash: planoCleber.dados.plan_hash },
     );
 
@@ -1313,7 +1399,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
         admin,
         organizationId: ORG_BGS,
         actor: { type: "api_token", id: "tok-gpt" },
-        escopoOverride: escopoDuasContas,
+        escopoOverride: escopoTetoVmbc,
         liveExecutionEnabledOverride: "true",
         liveExecutionCustomersOverride: VMBC_CID,
         transporte,
@@ -1328,7 +1414,7 @@ describe("Piloto Google Ads (carteira BGS)", () => {
         admin,
         organizationId: ORG_BGS,
         actor: { type: "api_token", id: "tok-gpt" },
-        escopoOverride: escopoDuasContas,
+        escopoOverride: escopoTetoVmbc,
         liveExecutionEnabledOverride: "true",
         liveExecutionCustomersOverride: VMBC_CID,
         transporte,
@@ -1340,5 +1426,201 @@ describe("Piloto Google Ads (carteira BGS)", () => {
       expect(liveCleberBloqueado.erro).toBe("live_execution_blocked");
       expect(liveCleberBloqueado.detalhe).toContain("GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS");
     }
+  });
+
+  it("11. admite conta nova dinamicamente sem .env, isola BGS vs Abrange e corta acesso na hora ao revogar/remover", async () => {
+    const db = criarSupabaseDub();
+    const { fetchImpl } = criarFetchCleberMock({
+      customerId: NOVA_CONTA_CID,
+      descriptiveName: "Cliente Novo Abrange",
+    });
+    const transporte = { fetchImpl, appConfig: TRANSPORTE_CONFIG, accessToken: "at-test" };
+    const semTeto = {
+      allowedOrgIds: lerAllowlistOrgsPiloto(""),
+      allowedCustomerIds: lerAllowlistClientesPiloto(""),
+      liveExecutionEnabled: "true",
+      liveExecutionCustomerIds: lerAllowlistExecucaoRealPiloto(""),
+    };
+
+    // 1) Nova conta conectada na Abrange (MCC 1017712100), ainda NÃO admitida (agent_access_enabled=false)
+    db.adicionarConta({
+      organization_id: ORG_ABRANGE,
+      customer_id: NOVA_CONTA_CID,
+      login_customer_id: ABRANGE_MCC,
+      label: "Cliente Novo Abrange",
+      refresh_token: "rt_abrange_novo_secreto",
+      agent_access_enabled: false,
+      agent_admitted_at: null,
+    });
+
+    const recusadaAntes = await resolverConexaoAutorizadaPiloto(db.admin, ORG_ABRANGE, NOVA_CONTA_CID, semTeto);
+    expect(recusadaAntes.ok).toBe(false);
+    if (!recusadaAntes.ok) {
+      expect(recusadaAntes.falha).toBe("sem_permissao");
+      expect(recusadaAntes.detalhe).toContain("admitida");
+    }
+
+    // 2) Admin admite a conta na Abrange => imediatamente disponível sem tocar no .env
+    db.definirAdmissao(ORG_ABRANGE, NOVA_CONTA_CID, true);
+    const listaAbrange = await listarContasAutorizadasPiloto(db.admin, ORG_ABRANGE, semTeto);
+    expect(listaAbrange.ok).toBe(true);
+    if (listaAbrange.ok) {
+      expect(listaAbrange.contas.map((c) => c.customerId)).toEqual([NOVA_CONTA_CID]);
+      expect(listaAbrange.contas[0]?.loginCustomerId).toBe(ABRANGE_MCC);
+      expect(listaAbrange.contas[0]?.live_execution_enabled).toBe(true);
+    }
+
+    // BGS não enxerga e não acessa a conta da Abrange (isolamento absoluto)
+    const bgsTentaAbrange = await resolverConexaoAutorizadaPiloto(db.admin, ORG_BGS, NOVA_CONTA_CID, semTeto);
+    expect(bgsTentaAbrange.ok).toBe(false);
+    const abrangeTentaBgs = await resolverConexaoAutorizadaPiloto(db.admin, ORG_ABRANGE, CLEBER_CID, semTeto);
+    expect(abrangeTentaBgs.ok).toBe(false);
+
+    // 3) Proposta + aprovação humana na Abrange + dry_run funcionam na conta recém-admitida
+    const propAbrange = await proporPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      {
+        customer_id: NOVA_CONTA_CID,
+        kind: "negatives",
+        reason: "Negativa em nova conta admitida da Abrange",
+        operations: [
+          {
+            type: "add_negative_keywords",
+            level: "campaign",
+            campaign_id: "23828877112",
+            negatives: [{ text: "jurisbrasil", match_type: "PHRASE" }],
+          },
+        ],
+      },
+    );
+    expect(propAbrange.ok).toBe(true);
+    if (!propAbrange.ok) return;
+    expect(propAbrange.dados.live_execution_enabled).toBe(true);
+
+    const aprovBgsCruzada = await aprovarPlanoGoogleAdsPorHumano(
+      { admin: db.admin, organizationId: ORG_BGS, via: "session", actorUserId: USER_HUMANO, escopoOverride: semTeto },
+      { plan_id: propAbrange.dados.plan_id, plan_hash: propAbrange.dados.plan_hash },
+    );
+    expect(aprovBgsCruzada.ok).toBe(false);
+
+    const aprovAbrange = await aprovarPlanoGoogleAdsPorHumano(
+      { admin: db.admin, organizationId: ORG_ABRANGE, via: "session", actorUserId: USER_HUMANO, escopoOverride: semTeto },
+      { plan_id: propAbrange.dados.plan_id, plan_hash: propAbrange.dados.plan_hash },
+    );
+    expect(aprovAbrange.ok).toBe(true);
+
+    // Plano expirado continua bloqueado (410 plan_expired) mesmo com escrita global ligada
+    const row = db.plans.get(propAbrange.dados.plan_id);
+    if (row) {
+      db.plans.set(propAbrange.dados.plan_id, {
+        ...row,
+        status: "expired",
+        expires_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+    }
+    const execExpirado = await executarPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      { plan_id: propAbrange.dados.plan_id, plan_hash: propAbrange.dados.plan_hash, dry_run: false },
+    );
+    expect(execExpirado.ok).toBe(false);
+    if (!execExpirado.ok) expect(execExpirado.erro).toBe("plan_expired");
+
+    // 4) Novo plano aprovado => revogar admissão corta acesso IMEDIATAMENTE (inclusive dry_run e execução real)
+    const propAbrange2 = await proporPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      {
+        customer_id: NOVA_CONTA_CID,
+        kind: "negatives",
+        reason: "Teste corte imediato pós-revogação",
+        operations: [
+          {
+            type: "add_negative_keywords",
+            level: "campaign",
+            campaign_id: "23828877112",
+            negatives: [{ text: "jurisbrasil", match_type: "PHRASE" }],
+          },
+        ],
+      },
+    );
+    expect(propAbrange2.ok).toBe(true);
+    if (!propAbrange2.ok) return;
+
+    await aprovarPlanoGoogleAdsPorHumano(
+      { admin: db.admin, organizationId: ORG_ABRANGE, via: "session", actorUserId: USER_HUMANO, escopoOverride: semTeto },
+      { plan_id: propAbrange2.dados.plan_id, plan_hash: propAbrange2.dados.plan_hash },
+    );
+
+    const dryAntesRevogar = await executarPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      { plan_id: propAbrange2.dados.plan_id, plan_hash: propAbrange2.dados.plan_hash, dry_run: true },
+    );
+    expect(dryAntesRevogar.ok).toBe(true);
+
+    // Revogar acesso no banco => falha imediatamente
+    db.definirAdmissao(ORG_ABRANGE, NOVA_CONTA_CID, false);
+    const aposRevogar = await executarPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      { plan_id: propAbrange2.dados.plan_id, plan_hash: propAbrange2.dados.plan_hash, dry_run: false },
+    );
+    expect(aposRevogar.ok).toBe(false);
+    if (!aposRevogar.ok) expect(aposRevogar.erro).toBe("sem_permissao");
+
+    // Readmitir e depois remover completamente => também falha imediatamente
+    db.definirAdmissao(ORG_ABRANGE, NOVA_CONTA_CID, true);
+    db.removerConta(ORG_ABRANGE, NOVA_CONTA_CID);
+    const aposRemover = await executarPlanoGoogleAds(
+      {
+        admin: db.admin,
+        organizationId: ORG_ABRANGE,
+        actor: { type: "api_token", id: "tok-abrange" },
+        escopoOverride: semTeto,
+        liveExecutionEnabledOverride: "true",
+        liveExecutionCustomersOverride: "",
+        transporte,
+      },
+      { plan_id: propAbrange2.dados.plan_id, plan_hash: propAbrange2.dados.plan_hash, dry_run: true },
+    );
+    expect(aposRemover.ok).toBe(false);
+    if (!aposRemover.ok) expect(aposRemover.erro).toBe("sem_permissao");
   });
 });

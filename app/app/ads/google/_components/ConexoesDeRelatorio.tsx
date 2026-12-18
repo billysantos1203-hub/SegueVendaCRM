@@ -11,7 +11,15 @@ const botao = "min-h-9 cursor-pointer rounded-md border border-border-strong bg-
 const padraoId = "[0-9]{10}|[0-9]{3}-[0-9]{3}-[0-9]{4}";
 const ROTA_DE_CONEXAO = "/api/v1/plataformas-de-anuncio/google/connect";
 
-export function ConexoesDeRelatorio({ conta, remover }: { conta?: ContaDeRelatorio; remover: RemoverConta }) {
+export function ConexoesDeRelatorio({
+  conta,
+  remover,
+  mccPadrao,
+}: {
+  conta?: ContaDeRelatorio;
+  remover: RemoverConta;
+  mccPadrao?: string | null;
+}) {
   const t = useT();
   const [modo, setModo] = useState<"nova" | "reconectar" | "remover" | null>(null);
   const [erro, setErro] = useState("");
@@ -63,7 +71,7 @@ export function ConexoesDeRelatorio({ conta, remover }: { conta?: ContaDeRelator
           }}
         >
           <input type="hidden" name="purpose" value="reporting" />
-          <p className="mb-3 text-sm text-muted-foreground">{t("Use um login Google com acesso a esta conta de anúncios. Esta conexão serve apenas para consultar relatórios.")}</p>
+          <p className="mb-3 text-sm text-muted-foreground">{t("Use um login Google com acesso a esta conta de anúncios. Após conectar, confirme a admissão na aba Planos do piloto para liberar o agente.")}</p>
           <div className="grid gap-3 sm:grid-cols-3 [&_label]:grid [&_label]:gap-1 [&_label]:text-sm">
             <label>{t("Nome para identificar a conta")}
               <input name="label" className={campo} required maxLength={80} defaultValue={editada?.propria ? editada.label : ""} />
@@ -74,7 +82,7 @@ export function ConexoesDeRelatorio({ conta, remover }: { conta?: ContaDeRelator
             </label>
             <label>{t("ID da conta gerente (MCC, opcional)")}
               <input name="login_customer_id" className={campo} inputMode="numeric" pattern={padraoId}
-                placeholder="123-456-7890" maxLength={12} defaultValue={editada?.loginCustomerId ?? ""} />
+                placeholder="123-456-7890" maxLength={12} defaultValue={editada?.loginCustomerId ?? mccPadrao ?? ""} />
             </label>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">

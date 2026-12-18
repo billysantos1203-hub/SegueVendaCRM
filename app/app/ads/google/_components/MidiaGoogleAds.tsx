@@ -20,6 +20,7 @@ type Props = {
   podeGerenciar: boolean;
   remover: RemoverConta;
   contaInicial?: string;
+  mccPadrao?: string | null;
   atribuicao?: { linhas: LinhaPainelGoogle[]; fuso: string };
 };
 
@@ -48,7 +49,7 @@ function ganhosDasCampanhas(
   return ganhos;
 }
 
-export function MidiaGoogleAds({ hoje, carregar, atribuicao, contas, podeGerenciar, remover, contaInicial }: Props) {
+export function MidiaGoogleAds({ hoje, carregar, atribuicao, contas, podeGerenciar, remover, contaInicial, mccPadrao }: Props) {
   const t = useT();
   const locale = useTagDeIdioma();
   const numero = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
@@ -160,7 +161,7 @@ export function MidiaGoogleAds({ hoje, carregar, atribuicao, contas, podeGerenci
           </button>
         </div>
       </div>
-      {podeGerenciar && <ConexoesDeRelatorio key={customerId + "/" + conta?.propria} conta={conta} remover={remover} />}
+      {podeGerenciar && <ConexoesDeRelatorio key={customerId + "/" + conta?.propria + "/" + (mccPadrao ?? "")} conta={conta} remover={remover} mccPadrao={mccPadrao} />}
       {!conta && (
         <p className="m-0 rounded-lg border border-border bg-surface p-[18px] text-sm">
           {podeGerenciar ? t("Conecte uma conta de leitura para consultar as campanhas.") : t("Peça a um administrador que conecte uma conta de leitura ao painel.")}

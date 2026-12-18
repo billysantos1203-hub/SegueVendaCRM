@@ -9,7 +9,15 @@ import type { LinhaPainelGoogle } from "@/lib/plataformas-de-anuncio/google/pain
 import { dataIsoNoFuso, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { createClient } from "@/lib/supabase/server";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
-import { carregarMidiaGoogle, listarContasMidiaGoogle, listarPlanosPilotoGoogle, removerContaMidiaGoogle } from "./actions";
+import {
+  atualizarAdmissaoContaGoogleAds,
+  carregarMidiaGoogle,
+  listarContasAdmissaoGoogle,
+  listarContasMidiaGoogle,
+  listarPlanosPilotoGoogle,
+  removerContaMidiaGoogle,
+} from "./actions";
+import { ContasAdmitidasGoogleAds } from "./_components/ContasAdmitidasGoogleAds";
 import { MidiaGoogleAds } from "./_components/MidiaGoogleAds";
 import { PainelGoogleAds } from "./_components/PainelGoogleAds";
 import { PlanosPilotoGoogleAds } from "./_components/PlanosPilotoGoogleAds";
@@ -45,24 +53,39 @@ export default async function GoogleAdsPage({ searchParams }: {
   const inicio = primeiroInstanteDoDia(somarDiasNoFuso(agora, -89, fuso), fuso);
   const fim = primeiroInstanteDoDia(somarDiasNoFuso(agora, 1, fuso), fuso);
   if (!inicio || !fim) throw new Error("Não foi possível determinar o período no fuso da organização.");
+  const supabase = await createClient();
   let linhas: LinhaPainelGoogle[] | undefined;
   try {
-    linhas = await lerPainelGoogle(await createClient(), org.orgId, inicio.toISOString(), fim.toISOString(), fuso, org.currency);
+    linhas = await lerPainelGoogle(supabase, org.orgId, inicio.toISOString(), fim.toISOString(), fuso, org.currency);
   } catch {
     // Uma leitura parcial não pode se transformar em zero negócios ou custo por ganho.
     linhas = undefined;
   }
+  const orgSettingsResp = await supabase
+    .from("organizations")
+    .select("settings")
+    .eq("id", org.orgId)
+    .maybeSingle();
+  const orgSettings = (orgSettingsResp.data?.settings ?? null) as { google_ads_default_mcc?: unknown } | null;
+  const mccBruto = typeof orgSettings?.google_ads_default_mcc === "string"
+    ? orgSettings.google_ads_default_mcc.replace(/\D/g, "")
+    : "";
+  const mccPadrao = /^\d{10}$/.test(mccBruto) ? mccBruto : null;
   const atribuicao = linhas ? { linhas, fuso } : undefined;
   const crm = linhas ? <PainelGoogleAds linhas={linhas} hoje={hoje} />
     : <p role="alert">{t("Não foi possível carregar os negócios do CRM. Atualize a página para tentar novamente.")}</p>;
-  const [lista, planosRes] = await Promise.all([
+  const [lista, admissaoRes, planosRes] = await Promise.all([
     listarContasMidiaGoogle().catch(() => ({
       ok: false as const, detalhe: "Não foi possível carregar as contas de relatório.",
+    })),
+    listarContasAdmissaoGoogle().catch(() => ({
+      ok: false as const, detalhe: "Não foi possível carregar as contas Google Ads da organização.",
     })),
     listarPlanosPilotoGoogle().catch(() => ({
       ok: false as const, detalhe: "Não foi possível carregar os planos do piloto Google Ads.",
     })),
   ]);
+  const podeGerenciar = podeAdministrarEmpresa(user, org);
   const params = await searchParams;
   const midiaAberta = params.aba === "midia";
   const planosAberta = params.aba === "planos";
@@ -77,14 +100,22 @@ export default async function GoogleAdsPage({ searchParams }: {
     {!erro && params.ok === "1" && contaDoRetorno?.propria &&
       <p role="status" className="mb-3 text-sm text-text">{t("Conta de leitura conectada.")}</p>}
     {lista.ok ? <MidiaGoogleAds hoje={hoje} atribuicao={atribuicao} contas={lista.contas} contaInicial={contaDoRetorno?.customerId}
-      carregar={carregarMidiaGoogle} podeGerenciar={podeAdministrarEmpresa(user, org)} remover={removerContaMidiaGoogle} />
+      mccPadrao={mccPadrao} carregar={carregarMidiaGoogle} podeGerenciar={podeGerenciar} remover={removerContaMidiaGoogle} />
       : <p role="alert">{t(lista.detalhe)}</p>}
   </>;
   const planos = (
-    <PlanosPilotoGoogleAds
-      planosIniciais={planosRes.ok ? planosRes.planos : []}
-      erroInicial={planosRes.ok ? undefined : planosRes.detalhe}
-    />
+    <>
+      <ContasAdmitidasGoogleAds
+        contasIniciais={admissaoRes.ok ? admissaoRes.contas : []}
+        podeGerenciar={podeGerenciar}
+        erroInicial={admissaoRes.ok ? undefined : admissaoRes.detalhe}
+        alterarAdmissao={atualizarAdmissaoContaGoogleAds}
+      />
+      <PlanosPilotoGoogleAds
+        planosIniciais={planosRes.ok ? planosRes.planos : []}
+        erroInicial={planosRes.ok ? undefined : planosRes.detalhe}
+      />
+    </>
   );
   const inicial = planosAberta ? "planos" : midiaAberta ? "midia" : "crm";
   return <VisoesGoogleAds crm={crm} midia={midia} planos={planos} inicial={inicial} />;

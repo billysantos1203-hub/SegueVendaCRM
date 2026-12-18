@@ -27,15 +27,15 @@ Aplicar [20261218120000_9642_piloto_google_ads_planos.sql](../../supabase/migrat
 SELECT to_regclass('public.google_ads_change_plans');
 ```
 
-### Passo 3 — Configurar variáveis fail-closed no `/opt/DeskcommCRM/.env`
-Adicionar (mantendo todas as credenciais OAuth e Developer Token existentes na VPS):
+### Passo 3 — Configurar variáveis no `/opt/DeskcommCRM/.env` (admissão por organização no banco)
+Após aplicar a migration `9643`, a admissão de contas e organizações vive em `public.google_ads_reporting_accounts.agent_access_enabled` (gerenciada em `/app/ads/google?aba=planos`), sem precisar editar `.env` ou reiniciar containers ao conectar uma conta nova:
 ```env
-GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS=7d136748-b13c-480e-86f3-6036e9855521
-GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS=3842554719,5348458921,6815667519,6016264388
-GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=false
-GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS=6016264388
+GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS=
+GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS=
+GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true
+GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS=
 ```
-*(Para liberar escrita real apenas no Ronaldo Machado mantendo Cleber, VMBC e Tomaz somente em leitura/`dry_run`, definir `GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true` mantendo `GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS=6016264388` e aprovar cada plano em `https://crm.seguevenda.app.br/app/ads/google?aba=planos`.)*
+*(As listas `ALLOWED_ORG_IDS`, `ALLOWED_CUSTOMERS` e `LIVE_EXECUTION_CUSTOMERS` seguem existindo apenas como tetos opcionais de emergência; vazias, valem todas as contas expressamente admitidas na organização autenticada. Para suspender toda escrita real de uma vez, defina `GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=false`.)*
 
 ### Passo 4 — Publicar e subir a imagem da branch `feat/google-ads-pilot-bgs`
 1. Integrar/publicar a branch `feat/google-ads-pilot-bgs` no fluxo de build do fork (`SegueVendaCRM`) e aguardar a imagem Linux/AMD64 (ou build controlado via `update.sh`).

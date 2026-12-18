@@ -1329,7 +1329,7 @@ export async function proporPlanoGoogleAds(
       approval_prompt:
         `Prévia ${review_reference} salva sem gravar nada na conta (${googleValidation.ok ? "validateOnly OK" : "alerta na validação"}). ` +
         `O agente NÃO pode autoaprovar este plano: para testar validação sem gravar, execute com dry_run=true. ` +
-        `A gravação real na conta exige aprovação humana verificável no SegueVenda (/app/ads/google?aba=planos) vinculada ao hash ${plan_hash}, GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true e ${conta.customer_id} incluído em GOOGLE_ADS_PILOT_LIVE_EXECUTION_CUSTOMERS.${spendNotice}`,
+        `A gravação real exige a conta admitida nesta organização e aprovação humana verificável no SegueVenda (/app/ads/google?aba=planos) vinculada ao hash ${plan_hash}, com GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED=true.${spendNotice}`,
     },
   };
 }

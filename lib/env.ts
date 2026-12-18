@@ -618,7 +618,8 @@ const schema = z.object({
   GOOGLE_ADS_DEVELOPER_TOKEN: z.string().optional().default(""),
   GOOGLE_ADS_OAUTH_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_ADS_OAUTH_CLIENT_SECRET: z.string().optional().default(""),
-  // Escopo fail-closed do piloto Google Ads (BGS Marketing + Cleber Naylor).
+  // Controle Google Ads: admissão normal vive no banco (google_ads_reporting_accounts.agent_access_enabled).
+  // As listas abaixo são tetos opcionais de emergência; quando vazias, valem todas as contas admitidas por org.
   GOOGLE_ADS_PILOT_ALLOWED_ORG_IDS: z.string().optional().default(""),
   GOOGLE_ADS_PILOT_ALLOWED_CUSTOMERS: z.string().optional().default(""),
   GOOGLE_ADS_PILOT_LIVE_EXECUTION_ENABLED: z.string().optional().default(""),
