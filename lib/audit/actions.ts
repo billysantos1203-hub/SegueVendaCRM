@@ -1802,12 +1802,15 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_paused",
   // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
   "google_ads_purchase_destinations.updated",
-  // Piloto Google Ads (planos vinculantes de aprovação, execução auditada, proposta semanal e admissão por org).
+  // Piloto Google Ads (planos vinculantes de aprovação, execução auditada, proposta semanal, admissão por org e MCC).
   "google_ads.plan_proposed",
   "google_ads.plan_approved_by_human",
   "google_ads.plan_executed",
   "google_ads.weekly_proposal_generated",
   "google_ads.account_admission_updated",
+  "google_ads.mcc_connected",
+  "google_ads.mcc_disconnected",
+  "google_ads.mcc_accounts_admitted",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -10,13 +10,18 @@ import { dataIsoNoFuso, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { createClient } from "@/lib/supabase/server";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import {
+  admitirContasMccEmLote,
   atualizarAdmissaoContaGoogleAds,
   carregarMidiaGoogle,
+  listarClientesMccGoogleAds,
   listarContasAdmissaoGoogle,
   listarContasMidiaGoogle,
+  listarMccsGoogleAds,
   listarPlanosPilotoGoogle,
   removerContaMidiaGoogle,
+  removerMccGoogleAds,
 } from "./actions";
+import { ConexoesMccGoogleAds } from "./_components/ConexoesMccGoogleAds";
 import { ContasAdmitidasGoogleAds } from "./_components/ContasAdmitidasGoogleAds";
 import { MidiaGoogleAds } from "./_components/MidiaGoogleAds";
 import { PainelGoogleAds } from "./_components/PainelGoogleAds";
@@ -74,9 +79,12 @@ export default async function GoogleAdsPage({ searchParams }: {
   const atribuicao = linhas ? { linhas, fuso } : undefined;
   const crm = linhas ? <PainelGoogleAds linhas={linhas} hoje={hoje} />
     : <p role="alert">{t("Não foi possível carregar os negócios do CRM. Atualize a página para tentar novamente.")}</p>;
-  const [lista, admissaoRes, planosRes] = await Promise.all([
+  const [lista, mccsRes, admissaoRes, planosRes] = await Promise.all([
     listarContasMidiaGoogle().catch(() => ({
       ok: false as const, detalhe: "Não foi possível carregar as contas de relatório.",
+    })),
+    listarMccsGoogleAds().catch(() => ({
+      ok: false as const, detalhe: "Não foi possível carregar as MCCs conectadas.",
     })),
     listarContasAdmissaoGoogle().catch(() => ({
       ok: false as const, detalhe: "Não foi possível carregar as contas Google Ads da organização.",
@@ -103,8 +111,31 @@ export default async function GoogleAdsPage({ searchParams }: {
       mccPadrao={mccPadrao} carregar={carregarMidiaGoogle} podeGerenciar={podeGerenciar} remover={removerContaMidiaGoogle} />
       : <p role="alert">{t(lista.detalhe)}</p>}
   </>;
+  const erroMcc = planosAberta && typeof params.mcc_erro === "string"
+    ? (Object.hasOwn(errosDoGoogle, params.mcc_erro)
+        ? t(errosDoGoogle[params.mcc_erro]!)
+        : t("Não foi possível autorizar a MCC. Tente novamente."))
+    : null;
+  const retornoMcc = erroMcc
+    ? { tipo: "erro" as const, texto: erroMcc }
+    : planosAberta && params.mcc_ok === "1" && typeof params.mcc === "string"
+      ? {
+          tipo: "ok" as const,
+          texto: t("MCC conectada. Clique em Listar clientes vinculados para selecionar quais contas entram no Jalin."),
+        }
+      : null;
   const planos = (
     <>
+      <ConexoesMccGoogleAds
+        mccsIniciais={mccsRes.ok ? mccsRes.mccs : []}
+        mccPadrao={mccPadrao}
+        podeGerenciar={podeGerenciar}
+        erroInicial={mccsRes.ok ? undefined : mccsRes.detalhe}
+        mensagemRetorno={retornoMcc}
+        carregarClientes={listarClientesMccGoogleAds}
+        admitirEmLote={admitirContasMccEmLote}
+        removerMcc={removerMccGoogleAds}
+      />
       <ContasAdmitidasGoogleAds
         contasIniciais={admissaoRes.ok ? admissaoRes.contas : []}
         podeGerenciar={podeGerenciar}

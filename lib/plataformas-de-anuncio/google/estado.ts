@@ -16,7 +16,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { ApiDeConversaoGoogle } from "../types";
-import { contaDeRelatorio, type ContaDeRelatorio } from "./conta-de-relatorio";
+import { conexaoDeMcc, contaDeRelatorio, type ConexaoDeMcc, type ContaDeRelatorio } from "./conta-de-relatorio";
 
 export const VALIDADE_DO_ESTADO_MS = 10 * 60 * 1000;
 
@@ -31,6 +31,7 @@ export interface EstadoDaConexaoDeAds {
   /** Sessão de quem iniciou: a régua de suporte do callback confere por ela. */
   authSessionId?: string;
   relatorio?: ContaDeRelatorio;
+  mcc?: ConexaoDeMcc;
 }
 
 function assinar(carga: string, segredo: string): Buffer {
@@ -48,7 +49,7 @@ function conferirSegredo(segredo: string): string {
 }
 
 export function emitirEstado(
-  dados: Pick<EstadoDaConexaoDeAds, "organizationId" | "userId" | "authSessionId" | "relatorio"> & { api?: ApiDeConversaoGoogle },
+  dados: Pick<EstadoDaConexaoDeAds, "organizationId" | "userId" | "authSessionId" | "relatorio" | "mcc"> & { api?: ApiDeConversaoGoogle },
   opcoes: { segredo: string; agora: Date; nonce?: string; validadeMs?: number },
 ): string {
   const segredo = conferirSegredo(opcoes.segredo);
@@ -67,10 +68,17 @@ export function emitirEstado(
   const expira = opcoes.agora.getTime() + (opcoes.validadeMs ?? VALIDADE_DO_ESTADO_MS);
   const sessao = dados.authSessionId ? `.${dados.authSessionId}` : "";
   let carga = `${organizationId}.${userId}.${nonce}.${expira}.${dados.api ?? "google_ads"}${sessao}`;
+  if (dados.relatorio && dados.mcc) {
+    throw new Error("state não pode combinar relatório e MCC ao mesmo tempo");
+  }
   if (dados.relatorio) {
     if (!dados.authSessionId || dados.api !== "google_ads") throw new Error("Sessão de relatório inválida");
     const conta = contaDeRelatorio.parse(dados.relatorio);
     carga += `.${Buffer.from(JSON.stringify(conta), "utf8").toString("base64url")}`;
+  } else if (dados.mcc) {
+    if (!dados.authSessionId || dados.api !== "google_ads") throw new Error("Sessão de MCC inválida");
+    const mcc = conexaoDeMcc.parse(dados.mcc);
+    carga += `.${Buffer.from(JSON.stringify({ tipo: "mcc", ...mcc }), "utf8").toString("base64url")}`;
   }
   const assinatura = assinar(carga, segredo).toString("hex");
   return `${Buffer.from(carga, "utf8").toString("base64url")}.${assinatura}`;
@@ -117,7 +125,12 @@ export function verificarEstado(
   if (conta !== undefined) {
     if (api !== "google_ads" || !authSessionId) return null;
     try {
-      estado.relatorio = contaDeRelatorio.parse(JSON.parse(Buffer.from(conta, "base64url").toString("utf8")));
+      const parsed = JSON.parse(Buffer.from(conta, "base64url").toString("utf8")) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && parsed.tipo === "mcc") {
+        estado.mcc = conexaoDeMcc.parse(parsed);
+      } else {
+        estado.relatorio = contaDeRelatorio.parse(parsed);
+      }
     } catch {
       return null;
     }

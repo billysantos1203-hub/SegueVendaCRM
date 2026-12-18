@@ -28,7 +28,7 @@ import { NOME_DO_VINCULO, vinculoConfere } from "@/lib/agenda/google/vinculo";
 import { supportCallbackWriteAllowed } from "@/lib/impersonate/support";
 import { CAMINHO_DO_CALLBACK, configuracaoDoGoogleAds } from "@/lib/plataformas-de-anuncio/google/config";
 import { verificarEstado } from "@/lib/plataformas-de-anuncio/google/estado";
-import { conferirContaDeRelatorio } from "@/lib/plataformas-de-anuncio/google/api-google-ads";
+import { conferirContaDeRelatorio, conferirMccGoogleAds } from "@/lib/plataformas-de-anuncio/google/api-google-ads";
 import { trocarCodigoPorToken } from "@/lib/plataformas-de-anuncio/google/token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cookieSecure } from "@/lib/supabase/cookie-secure";
@@ -55,14 +55,29 @@ export const dynamic = "force-dynamic";
  * dentro dele é disparado por um documento NOSSO, e o cookie Strict viaja. O
  * `Set-Cookie` de limpeza do vínculo funciona igual num 200.
  */
-async function voltar(base: string, params: Record<string, string>, req: NextRequest, relatorio = false): Promise<NextResponse> {
-  const url = new URL(relatorio ? "/app/ads/google?aba=midia" : "/app/settings/conversoes", base || "http://localhost:3000");
+async function voltar(
+  base: string,
+  params: Record<string, string>,
+  req: NextRequest,
+  destino: "conversoes" | "relatorio" | "mcc" = "conversoes",
+): Promise<NextResponse> {
+  const caminho =
+    destino === "mcc"
+      ? "/app/ads/google?aba=planos"
+      : destino === "relatorio"
+        ? "/app/ads/google?aba=midia"
+        : "/app/settings/conversoes";
+  const url = new URL(caminho, base || "http://localhost:3000");
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const marca = await marcaDaSaida(null);
   const ponte = respostaDePonte(
     `${url.pathname}${url.search}`,
     marca.nome,
-    relatorio ? "Voltando para a sua mídia…" : "Voltando para as suas conversões…",
+    destino === "mcc"
+      ? "Voltando para as conexões MCC…"
+      : destino === "relatorio"
+        ? "Voltando para a sua mídia…"
+        : "Voltando para as suas conversões…",
   );
   const resposta = comIdDaRequisicao(
     new NextResponse(ponte.body, { status: ponte.status, headers: ponte.headers }),
@@ -105,9 +120,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return await voltar(base, { erro: "estado_invalido" }, req);
   }
   const conta = estado?.relatorio;
-  const responder = (params: Record<string, string>) => voltar(base, params, req, !!conta);
-  if (cancelado) return await responder({ erro: "cancelado" });
-  if (!estado) return await responder({ erro: "estado_invalido" });
+  const mcc = estado?.mcc;
+  const destinoVolta: "conversoes" | "relatorio" | "mcc" = mcc ? "mcc" : conta ? "relatorio" : "conversoes";
+  const chaveErro = mcc ? "mcc_erro" : "erro";
+  const responder = (params: Record<string, string>) => voltar(base, params, req, destinoVolta);
+  const responderErro = (codigo: string) => responder({ [chaveErro]: codigo });
+  if (cancelado) return await responderErro("cancelado");
+  if (!estado) return await responderErro("estado_invalido");
 
   // O navegador que volta é o que saiu. Antes da queima do nonce: queimar
   // primeiro daria a quem tem um `state` vazado como derrubar a volta legítima.
@@ -115,17 +134,17 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     logger.warn("[plataformas-de-anuncio.google.callback] vínculo do navegador não confere", {
       organizationId: estado.organizationId,
     });
-    return await responder({ erro: "estado_invalido" });
+    return await responderErro("estado_invalido");
   }
 
   const code = url.searchParams.get("code");
-  if (!code) return await responder({ erro: "sem_codigo" });
+  if (!code) return await responderErro("sem_codigo");
 
-  const app = configuracaoDoGoogleAds(conta ? "relatorio" : estado.api);
-  if (!app) return await responder({ erro: "google_ads_nao_configurado" });
+  const app = configuracaoDoGoogleAds(conta || mcc ? "relatorio" : estado.api);
+  if (!app) return await responderErro("google_ads_nao_configurado");
 
   if (!(await supportCallbackWriteAllowed(estado.organizationId, estado.userId, estado.authSessionId))) {
-    return await responder({ erro: "estado_invalido" });
+    return await responderErro("estado_invalido");
   }
 
   const admin = createAdminClient();
@@ -142,7 +161,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     user_id: estado.userId,
     expira_em: new Date(estado.expiraEmMs).toISOString(),
   });
-  if (erroDoNonce) return await responder({ erro: "estado_invalido" });
+  if (erroDoNonce) return await responderErro("estado_invalido");
 
   // 3. Troca — só depois do state confirmado e queimado.
   const leitura = await trocarCodigoPorToken(app, code, { agora: new Date() });
@@ -152,34 +171,41 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       motivo: leitura.motivo,
       detalhe: leitura.detalhe.slice(0, 300),
     });
-    return await responder({ erro: "troca_falhou" });
+    return await responderErro("troca_falhou");
   }
   if (!leitura.token.refresh_token) {
     // Reconexão sem `prompt=consent` ter funcionado (extremamente raro, já que
     // sempre pedimos): sem refresh token não há o que gravar — a conexão
     // funcionaria por uma hora e morreria calada.
-    return await responder({ erro: "sem_refresh_token" });
+    return await responderErro("sem_refresh_token");
   }
 
   if (conta) {
     const acesso = await conferirContaDeRelatorio(leitura.token.access_token, conta.customerId, conta.loginCustomerId);
     if (!acesso.ok) {
-      if (acesso.falha === "projeto_sem_acesso") return await responder({ erro: acesso.falha });
+      if (acesso.falha === "projeto_sem_acesso") return await responderErro(acesso.falha);
       const semPermissao = acesso.falha === "sem_permissao" || acesso.falha === "reconectar";
-      return await responder({ erro: semPermissao ? "sem_permissao" : "conta_indisponivel" });
+      return await responderErro(semPermissao ? "sem_permissao" : "conta_indisponivel");
+    }
+  } else if (mcc) {
+    const acessoMcc = await conferirMccGoogleAds(leitura.token.access_token, mcc.mccCustomerId);
+    if (!acessoMcc.ok) {
+      if (acessoMcc.falha === "projeto_sem_acesso") return await responderErro(acessoMcc.falha);
+      const semPermissao = acessoMcc.falha === "sem_permissao" || acessoMcc.falha === "reconectar";
+      return await responderErro(semPermissao ? "sem_permissao" : "conta_indisponivel");
     }
   }
 
   // 4. Cifra antes do upsert.
   const cifrado = await encryptWebhookSecret(admin, leitura.token.refresh_token);
-  if (!cifrado) return await responder({ erro: "cifra_indisponivel" });
+  if (!cifrado) return await responderErro("cifra_indisponivel");
 
   if (conta) {
     const adminAtual = await admin.rpc("fn_google_ads_admin_do_relatorio", {
       p_org: estado.organizationId, p_actor: estado.userId,
       p_session: estado.authSessionId, p_suporte: conta.suporteId ?? null,
     });
-    if (adminAtual.error || adminAtual.data !== true) return await responder({ erro: "estado_invalido" });
+    if (adminAtual.error || adminAtual.data !== true) return await responderErro("estado_invalido");
     const { error } = await admin.from("google_ads_reporting_accounts").upsert({
       organization_id: estado.organizationId,
       customer_id: conta.customerId,
@@ -187,7 +213,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       label: conta.label,
       refresh_token_encrypted: cifrado,
     }, { onConflict: "organization_id,customer_id" });
-    if (error) return await responder({ erro: "erro_ao_gravar" });
+    if (error) return await responderErro("erro_ao_gravar");
     await audit({
       action: "ad_platform_connection.updated",
       actorUserId: estado.userId,
@@ -197,6 +223,31 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       metadata: { platform: "google_ads", customer_id: conta.customerId, connection_purpose: "reporting" },
     });
     return await responder({ ok: "1", conta: conta.customerId });
+  }
+
+  if (mcc) {
+    const adminAtual = await admin.rpc("fn_google_ads_admin_do_relatorio", {
+      p_org: estado.organizationId, p_actor: estado.userId,
+      p_session: estado.authSessionId, p_suporte: mcc.suporteId ?? null,
+    });
+    if (adminAtual.error || adminAtual.data !== true) return await responderErro("estado_invalido");
+    const { error } = await admin.from("google_ads_mcc_connections").upsert({
+      organization_id: estado.organizationId,
+      mcc_customer_id: mcc.mccCustomerId,
+      label: mcc.label,
+      refresh_token_encrypted: cifrado,
+      connected_by_user_id: estado.userId,
+    }, { onConflict: "organization_id,mcc_customer_id" });
+    if (error) return await responderErro("erro_ao_gravar");
+    await audit({
+      action: "google_ads.mcc_connected",
+      actorUserId: estado.userId,
+      actorAuthSessionId: estado.authSessionId,
+      organizationId: estado.organizationId,
+      resourceType: "google_ads_mcc_connections",
+      metadata: { platform: "google_ads", mcc_customer_id: mcc.mccCustomerId, connection_purpose: "mcc" },
+    });
+    return await responder({ mcc_ok: "1", mcc: mcc.mccCustomerId });
   }
 
   const { error } = await admin.from("ad_platform_connections").upsert(

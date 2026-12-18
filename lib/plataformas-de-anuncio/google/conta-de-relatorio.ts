@@ -11,3 +11,12 @@ export const contaDeRelatorio = z.object({
 });
 
 export type ContaDeRelatorio = z.infer<typeof contaDeRelatorio>;
+
+/** Destino da autorização OAuth de uma conta gerente (MCC), assinado com tenant e sessão. */
+export const conexaoDeMcc = z.object({
+  mccCustomerId: id,
+  label: z.string().trim().min(1).max(80),
+  suporteId: z.string().uuid().optional(),
+});
+
+export type ConexaoDeMcc = z.infer<typeof conexaoDeMcc>;

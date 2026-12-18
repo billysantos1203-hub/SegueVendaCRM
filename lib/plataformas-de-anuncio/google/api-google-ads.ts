@@ -272,6 +272,52 @@ export async function conferirContaDeRelatorio(
   return { ok: true, dados: customerId };
 }
 
+/** Confere se o ID informado é uma conta gerente (MCC) acessível com o consentimento recém-concedido. */
+export async function conferirMccGoogleAds(
+  accessToken: string,
+  mccCustomerId: string,
+): Promise<RespostaDaApiGoogle<{ mccCustomerId: string; descriptiveName: string }>> {
+  const resposta = await chamarComToken(
+    accessToken,
+    { customerId: mccCustomerId, loginCustomerId: mccCustomerId },
+    "googleAds:search",
+    {
+      query: "SELECT customer.id, customer.descriptive_name, customer.manager FROM customer LIMIT 1",
+    },
+  );
+  if (!resposta.ok) return resposta;
+  const linha = z
+    .object({
+      results: z
+        .array(
+          z.object({
+            customer: z.object({
+              id: z.string(),
+              descriptiveName: z.string().optional(),
+              manager: z.boolean().optional(),
+            }),
+          }),
+        )
+        .length(1),
+    })
+    .safeParse(resposta.dados);
+  const cliente = linha.success ? linha.data.results[0]?.customer : undefined;
+  if (!cliente || cliente.id !== mccCustomerId || cliente.manager !== true) {
+    return {
+      ok: false,
+      falha: "sem_permissao",
+      detalhe: "O ID informado não é uma conta gerente (MCC) ou este login não tem acesso a ela.",
+    };
+  }
+  return {
+    ok: true,
+    dados: {
+      mccCustomerId,
+      descriptiveName: (cliente.descriptiveName ?? "").trim() || mccCustomerId,
+    },
+  };
+}
+
 // ── Ações de conversão ──────────────────────────────────────────────────────
 
 export interface AcaoDeConversao {

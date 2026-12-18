@@ -9,8 +9,14 @@ import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { lerCampanhas, lerConexaoGoogleParaApi } from "@/lib/plataformas-de-anuncio/google/api-google-ads";
 import { googleAdsEstaConfigurado } from "@/lib/plataformas-de-anuncio/google/config";
 import { lerContaDeRelatorio, listarContasDeRelatorio } from "@/lib/plataformas-de-anuncio/google/contas-de-relatorio";
+import {
+  admitirContasSelecionadasDaMcc,
+  consultarClientesDaMccDaOrganizacao,
+  listarMccsConectadasDaOrganizacao,
+} from "@/lib/plataformas-de-anuncio/google/mcc-google-ads";
 import { execucaoRealPilotoHabilitadaParaConta } from "@/lib/plataformas-de-anuncio/google/piloto-escopo";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { ClienteMccSelecaoResumo, MccConectadaResumo } from "./_components/ConexoesMccGoogleAds";
 import type { ContaAdmissaoGoogleResumo } from "./_components/ContasAdmitidasGoogleAds";
 import type { ResumoMidiaGoogle } from "./_components/MidiaGoogleAds";
 import type { ItemPreviaPlanoResumo, PlanoPilotoGoogleResumo } from "./_components/PlanosPilotoGoogleAds";
@@ -69,6 +75,112 @@ export async function carregarMidiaGoogle(periodo: { de: string; ate: string }, 
   const resposta = await lerCampanhas(conexao.dados, janela.data);
   if (!resposta.ok) return { ok: false, detalhe: resposta.detalhe, abrirConfiguracoes: resposta.falha === "reconectar" || resposta.falha === "sem_permissao" ? podeConfigurar : undefined };
   return { ok: true, contaId: conexao.dados.customerId, campanhas: resposta.dados };
+}
+
+export async function listarMccsGoogleAds(): Promise<
+  { ok: true; mccs: MccConectadaResumo[] } | { ok: false; detalhe: string }
+> {
+  const acesso = await requireRole("manager", { allowPlatformAdmin: true });
+  if (!acesso.ok) {
+    return {
+      ok: false,
+      detalhe: "Entre com uma conta com permissão para ver as MCCs Google Ads da organização.",
+    };
+  }
+  return listarMccsConectadasDaOrganizacao(createAdminClient(), acesso.org.orgId);
+}
+
+export async function listarClientesMccGoogleAds(
+  mccCustomerId: string,
+): Promise<
+  | { ok: true; mccCustomerId: string; label: string; clientes: ClienteMccSelecaoResumo[] }
+  | { ok: false; detalhe: string }
+> {
+  const acesso = await requireRole("admin", { allowPlatformAdmin: true });
+  if (!acesso.ok || !podeAdministrarEmpresa(acesso.user, acesso.org)) {
+    return { ok: false, detalhe: "Apenas administradores podem consultar clientes vinculados à MCC." };
+  }
+  if (!customerIdValido.safeParse(mccCustomerId.replace(/\D/g, "")).success) {
+    return { ok: false, detalhe: "ID da MCC inválido." };
+  }
+  const res = await consultarClientesDaMccDaOrganizacao(
+    createAdminClient(),
+    acesso.org.orgId,
+    mccCustomerId,
+  );
+  if (!res.ok) return { ok: false, detalhe: res.detalhe };
+  return {
+    ok: true,
+    mccCustomerId: res.mccCustomerId,
+    label: res.label,
+    clientes: res.clientes,
+  };
+}
+
+export async function admitirContasMccEmLote(
+  mccCustomerId: string,
+  contas: Array<{ customerId: string; label?: string }>,
+): Promise<
+  | {
+      ok: true;
+      mccCustomerId: string;
+      admitidas: Array<{ customerId: string; label: string; loginCustomerId: string; agentAdmittedAt: string }>;
+    }
+  | { ok: false; detalhe: string }
+> {
+  const acesso = await requireRole("admin", { allowPlatformAdmin: true });
+  if (!acesso.ok || !podeAdministrarEmpresa(acesso.user, acesso.org)) {
+    return { ok: false, detalhe: "Apenas administradores podem admitir contas da MCC no Jalin." };
+  }
+  const restricao = supportWriteError(acesso.user.support);
+  if (restricao) return { ok: false, detalhe: restricao };
+
+  const res = await admitirContasSelecionadasDaMcc(
+    {
+      admin: createAdminClient(),
+      organizationId: acesso.org.orgId,
+      actorUserId: acesso.user.id,
+    },
+    { mccCustomerId, contas },
+  );
+  if (!res.ok) return { ok: false, detalhe: res.detalhe };
+  revalidatePath("/app/ads/google");
+  return res;
+}
+
+export async function removerMccGoogleAds(
+  mccCustomerId: string,
+): Promise<{ ok: true } | { ok: false; detalhe: string }> {
+  const acesso = await requireRole("admin", { allowPlatformAdmin: true });
+  if (!acesso.ok || !podeAdministrarEmpresa(acesso.user, acesso.org)) {
+    return { ok: false, detalhe: "Apenas administradores podem remover uma conexão MCC." };
+  }
+  const restricao = supportWriteError(acesso.user.support);
+  if (restricao) return { ok: false, detalhe: restricao };
+  const mccLimpo = mccCustomerId.replace(/\D/g, "");
+  if (!customerIdValido.safeParse(mccLimpo).success) {
+    return { ok: false, detalhe: "ID da MCC inválido." };
+  }
+  const { data, error } = await createAdminClient()
+    .from("google_ads_mcc_connections")
+    .delete()
+    .eq("organization_id", acesso.org.orgId)
+    .eq("mcc_customer_id", mccLimpo)
+    .select("mcc_customer_id")
+    .maybeSingle();
+  if (error || !data) {
+    return { ok: false, detalhe: "Não foi possível remover a conexão MCC." };
+  }
+  await audit({
+    action: "google_ads.mcc_disconnected",
+    actorUserId: acesso.user.id,
+    organizationId: acesso.org.orgId,
+    resourceType: "google_ads_mcc_connections",
+    resourceId: null,
+    metadata: { platform: "google_ads", mcc_customer_id: mccLimpo },
+  });
+  revalidatePath("/app/ads/google");
+  return { ok: true };
 }
 
 export async function listarContasAdmissaoGoogle(): Promise<
